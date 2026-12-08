@@ -54,7 +54,7 @@ char *output_finish(output_t *o) {
     debug_enter();
     char *text = o->tmp != NULL ? file_read_tmp(&o->tmp) : strdup("");
     if (text == NULL) {
-        fprintf(stderr, "Error reading the response from its temporary file\n");
+        log_error(&logger, "Error reading the response from its temporary file");
         debug_return(NULL);
     }
     if (o->buffered) {

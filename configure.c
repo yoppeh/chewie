@@ -147,11 +147,11 @@ int configure(json_object *actions_obj, json_object *settings_obj, int ac, char 
     const char *provider = json_object_get_string(json_object_object_get(settings_obj, SETTING_KEY_AI_PROVIDER));
     const api_interface_t *provider_interface = api_get_aip_interface(api_name_to_id(provider));
     if (provider_interface == NULL) {
-        fprintf(stderr, "Invalid AI provider: \"%s\"\n", provider != NULL ? provider : "");
+        log_error(&logger, "Invalid AI provider: \"%s\"", provider != NULL ? provider : "");
         debug_return(1);
     }
     if (provider_interface->configure == NULL && json_object_object_get_ex(settings_obj, SETTING_KEY_EMBEDDING_MODEL, NULL)) {
-        fprintf(stderr, "Error: %s doesn't take an embedding model\n", provider);
+        log_error(&logger, "%s doesn't take an embedding model", provider);
         debug_return(1);
     }
     if (provider_interface->configure != NULL && provider_interface->configure(actions_obj, settings_obj) != 0) {
@@ -229,23 +229,23 @@ static int parse_args(json_object *actions_obj, json_object *settings_obj, int a
         case COPT_OK:
             break;
         case COPT_NO_MATCH:
-            fprintf(stderr, "Unrecognized option \"%s\". Use --help to list the options.\n", av[index]);
+            log_error(&logger, "Unrecognized option \"%s\". Use --help to list the options.", av[index]);
             debug_return(1);
         case COPT_MISSING_ARGUMENT:
-            fprintf(stderr, "Option \"%s\" requires a value\n", option->option);
+            log_error(&logger, "Option \"%s\" requires a value", option->option);
             debug_return(1);
         case COPT_UNEXPECTED_ARGUMENT:
-            fprintf(stderr, "Option \"%s\" doesn't take a value\n", option->option);
+            log_error(&logger, "Option \"%s\" doesn't take a value", option->option);
             debug_return(1);
         case COPT_STOPPED:
             /* The callback has already reported the problem. */
             debug_return(1);
         default:
-            fprintf(stderr, "Error parsing the command line\n");
+            log_error(&logger, "Error parsing the command line");
             debug_return(1);
     }
     if (index < ac) {
-        fprintf(stderr, "Unexpected argument \"%s\". An optional value must follow an =, as in --query=text.\n", av[index]);
+        log_error(&logger, "Unexpected argument \"%s\". An optional value must follow an =, as in --query=text.", av[index]);
         debug_return(1);
     }
     debug_return(0);
@@ -278,7 +278,7 @@ static int set_missing_aih(json_object *actions_obj, json_object *settings_obj) 
         if (json_object_object_get_ex(settings_obj, SETTING_KEY_AI_PROVIDER, &value)) {
             api_id_t id = api_name_to_id(json_object_get_string(value));
             if (id == api_id_none) {
-                fprintf(stderr, "Invalid api name in environment variable \"%s\": \"%s\"\n", ENV_KEY_AI_PROVIDER, json_object_get_string(value));
+                log_error(&logger, "Invalid api name in environment variable \"%s\": \"%s\"", ENV_KEY_AI_PROVIDER, json_object_get_string(value));
                 debug_return(1);
             }
             const api_interface_t *api_interface = api_get_aip_interface(id);
@@ -290,7 +290,7 @@ static int set_missing_aih(json_object *actions_obj, json_object *settings_obj) 
         json_object_object_add(settings_obj, SETTING_KEY_AI_HOST, json_object_new_string(host));
         free(host);
     } else {
-        fprintf(stderr, "Error setting an API backend host\n");
+        log_error(&logger, "Error setting an API backend host");
         debug_return(1);
     }
     context_set_ai_host(json_object_get_string(json_object_object_get(settings_obj, SETTING_KEY_AI_HOST)));
@@ -319,7 +319,7 @@ static int set_missing_aip(json_object *actions_obj, json_object *settings_obj) 
     if (a != NULL) {
         id = api_name_to_id(a);
         if (id == api_id_none) {
-            fprintf(stderr, "Invalid api name in environment variable \"%s\": \"%s\"\n", ENV_KEY_AI_PROVIDER, a);
+            log_error(&logger, "Invalid api name in environment variable \"%s\": \"%s\"", ENV_KEY_AI_PROVIDER, a);
             debug_return(1);
         }
     }
@@ -357,7 +357,7 @@ static int set_missing_ctx(json_object *actions_obj, json_object *settings_obj) 
     const char *d = (char *)context_dir_default;
     const char *h = getenv("HOME");
     if (h == NULL) {
-        fprintf(stderr, "HOME is not set; use --context or %s to set the context file\n", ENV_KEY_CONTEXT_FILENAME);
+        log_error(&logger, "HOME is not set; use --context or %s to set the context file", ENV_KEY_CONTEXT_FILENAME);
         debug_return(1);
     }
     int l = strlen(h);
@@ -368,13 +368,13 @@ static int set_missing_ctx(json_object *actions_obj, json_object *settings_obj) 
     l++;
     context_fn = malloc(l);
     if (context_fn == NULL) {
-        fprintf(stderr, "Error setting context file path/name\n");
+        log_error(&logger, "Error setting context file path/name");
         debug_return(1);
     }
     strcpy(context_fn, h);
     strcat(context_fn, d);
     if (file_create_path(context_fn) != 0) {
-        fprintf(stderr, "Error creating default path %s for context file\n", context_fn);
+        log_error(&logger, "Error creating default path %s for context file", context_fn);
         goto term;
     }
     strcat(context_fn, "/");
@@ -440,7 +440,7 @@ static int set_missing_mdl(json_object *actions_obj, json_object *settings_obj) 
         }
     }
     if (m == NULL) {
-        fprintf(stderr, "Error setting a language model\n");
+        log_error(&logger, "Error setting a language model");
         debug_return(1);
     }
     /* m may point into the context's current model string; both calls copy it before anything replaces that string. */
@@ -585,7 +585,7 @@ static int option_provider_validate(copt_t *option, void *ctx) {
         debug_return(option_list_providers_validate(option, ctx));
     }
     if (api_name_to_id(option->value) == api_id_none) {
-        fprintf(stderr, "Invalid AI provider: \"%s\". Use --list-providers to list them.\n", option->value);
+        log_error(&logger, "Invalid AI provider: \"%s\". Use --list-providers to list them.", option->value);
         debug_return(1);
     }
     json_object_object_add(c->settings_obj, SETTING_KEY_AI_PROVIDER, json_object_new_string(option->value));
@@ -625,7 +625,7 @@ static int option_tool_rounds_validate(copt_t *option, void *ctx) {
     char *end = NULL;
     long n = option->value != NULL ? strtol(option->value, &end, 10) : 0;
     if (option->value == NULL || option->value[0] == '\0' || *end != '\0' || n < 1 || n > INT_MAX) {
-        fprintf(stderr, "Invalid tool loop cap: \"%s\" (it must be a whole number from 1 to %d)\n", option->value != NULL ? option->value : "", INT_MAX);
+        log_error(&logger, "Invalid tool loop cap: \"%s\" (it must be a whole number from 1 to %d)", option->value != NULL ? option->value : "", INT_MAX);
         debug_return(1);
     }
     json_object_object_add(c->settings_obj, SETTING_KEY_MAX_TOOL_ROUNDS, json_object_new_int((int)n));

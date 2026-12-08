@@ -110,12 +110,12 @@ static int anthropic_init(void) {
     debug_enter();
     CURLcode res = curl_global_init(CURL_GLOBAL_DEFAULT);
     if (res != CURLE_OK) {
-        fprintf(stderr, "API request error: %s\n", curl_easy_strerror(res));
+        log_error(&logger, "API request error: %s", curl_easy_strerror(res));
         debug_return(1);
     }
     curl = curl_easy_init();
     if (curl == NULL) {
-        fprintf(stderr, "Error initializing curl\n");
+        log_error(&logger, "Error initializing curl");
         debug_return(1);
     }
     debug_return(0);
@@ -159,7 +159,7 @@ static const char *get_default_model(void) {
 static int get_embeddings(json_object *settings) {
     debug_enter();
     (void)settings;
-    fprintf(stderr, "Error: %s doesn't provide an embeddings API\n", ai_provider);
+    log_error(&logger, "%s doesn't provide an embeddings API", ai_provider);
     debug_return(1);
 }
 
@@ -168,7 +168,7 @@ static char *get_endpoint(const char *host, const char *api_endpoint) {
     size_t endpoint_size = strlen(host) + strlen(api_endpoint) + 1;
     char *endpoint = malloc(endpoint_size);
     if (endpoint == NULL) {
-        fprintf(stderr, "Error allocating memory for API endpoint\n");
+        log_error(&logger, "Error allocating memory for API endpoint");
         debug_return(NULL);
     }
     snprintf(endpoint, endpoint_size, "%s%s", host, api_endpoint);
@@ -187,7 +187,7 @@ static json_object *get_tools(json_object *options) {
     }
     json_object *result = json_object_new_array();
     if (result == NULL) {
-        fprintf(stderr, "Error creating new JSON object\n");
+        log_error(&logger, "Error creating new JSON object");
         debug_return(NULL);
     }
     for (size_t i = 0, n = json_object_array_length(tools); i < n; i++) {
@@ -199,7 +199,7 @@ static json_object *get_tools(json_object *options) {
         }
         json_object *new_tool = json_object_new_object();
         if (new_tool == NULL) {
-            fprintf(stderr, "Error creating new JSON object\n");
+            log_error(&logger, "Error creating new JSON object");
             json_object_put(result);
             debug_return(NULL);
         }
@@ -238,13 +238,13 @@ static int setup_request(json_object *body, const char *endpoint) {
     debug_enter();
     const char *token = getenv("ANTHROPIC_API_KEY");
     if (token == NULL) {
-        fprintf(stderr, "Error: ANTHROPIC_API_KEY is not set\n");
+        log_error(&logger, "ANTHROPIC_API_KEY is not set");
         debug_return(1);
     }
     size_t auth_header_size = sizeof(auth_prefix) + strlen(token);
     char *auth_header = malloc(auth_header_size);
     if (auth_header == NULL) {
-        fprintf(stderr, "Error allocating %zu bytes of memory for auth header\n", auth_header_size);
+        log_error(&logger, "Error allocating %zu bytes of memory for auth header", auth_header_size);
         debug_return(1);
     }
     snprintf(auth_header, auth_header_size, "%s%s", auth_prefix, token);
@@ -280,7 +280,7 @@ static json_object *perform_request(json_object *body, const char *endpoint) {
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, (void *)&buffer);
     CURLcode res = curl_easy_perform(curl);
     if (res != CURLE_OK) {
-        fprintf(stderr, "API request error: %s\n", curl_easy_strerror(res));
+        log_error(&logger, "API request error: %s", curl_easy_strerror(res));
         goto term;
     }
     debug("anthropic response: %.*s\n", (int)buffer.len, buffer.data != NULL ? buffer.data : "");
@@ -288,7 +288,7 @@ static json_object *perform_request(json_object *body, const char *endpoint) {
     if (!json_object_is_type(response, json_type_object)) {
         long status = 0;
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
-        fprintf(stderr, "Error parsing response from API (HTTP status %ld)\n", status);
+        log_error(&logger, "Error parsing response from API (HTTP status %ld)", status);
         json_object_put(response);
         response = NULL;
         goto term;
@@ -296,9 +296,9 @@ static json_object *perform_request(json_object *body, const char *endpoint) {
     if (json_object_object_get_ex(response, "error", &error) && error != NULL) {
         json_object *message = NULL;
         if (json_object_object_get_ex(error, "message", &message)) {
-            fprintf(stderr, "API error: %s\n", json_object_get_string(message));
+            log_error(&logger, "API error: %s", json_object_get_string(message));
         } else {
-            fprintf(stderr, "API error: %s\n", json_object_to_json_string_ext(error, JSON_C_TO_STRING_PLAIN));
+            log_error(&logger, "API error: %s", json_object_to_json_string_ext(error, JSON_C_TO_STRING_PLAIN));
         }
         json_object_put(response);
         response = NULL;
@@ -330,19 +330,19 @@ static int print_model_list(json_object *options) {
         goto term;
     }
     if (!json_object_object_get_ex(response, "data", &data) || !json_object_is_type(data, json_type_array)) {
-        fprintf(stderr, "Error getting models from response\n");
+        log_error(&logger, "Error getting models from response");
         goto term;
     }
     size_t model_count = json_object_array_length(data);
     model_names = malloc((model_count + 1) * sizeof(char *));
     if (model_names == NULL) {
-        fprintf(stderr, "Error allocating memory for model names\n");
+        log_error(&logger, "Error allocating memory for model names");
         goto term;
     }
     for (size_t i = 0; i < model_count; i++) {
         json_object *id = NULL;
         if (!json_object_object_get_ex(json_object_array_get_idx(data, i), "id", &id) || json_object_get_string(id) == NULL) {
-            fprintf(stderr, "Error getting model id from response\n");
+            log_error(&logger, "Error getting model id from response");
             goto term;
         }
         model_names[i] = json_object_get_string(id);
@@ -409,7 +409,7 @@ static int query(json_object *options) {
         state.content = json_object_new_array();
         if (query_obj == NULL || state.content == NULL) {
             json_object_put(query_obj);
-            fprintf(stderr, "Error creating new JSON object\n");
+            log_error(&logger, "Error creating new JSON object");
             goto term;
         }
         state.stop_reason[0] = '\0';
@@ -438,13 +438,13 @@ static int query(json_object *options) {
         }
         if (!state.done) {
             output_end_line();
-        fprintf(stderr, "Error: the response from %s ended before it was complete\n", host);
+        log_error(&logger, "The response from %s ended before it was complete", host);
             goto term;
         }
         if (strcmp(state.stop_reason, "tool_use") == 0) {
             if (tool_rounds >= max_tool_rounds) {
                 output_end_line();
-                fprintf(stderr, "Error: the model asked for more than %d rounds of tool calls; set a higher limit with --tool-rounds\n", max_tool_rounds);
+                log_error(&logger, "The model asked for more than %d rounds of tool calls; set a higher limit with --tool-rounds", max_tool_rounds);
                 goto term;
             }
             tool_rounds++;
@@ -467,9 +467,9 @@ static int query(json_object *options) {
             continue;
         }
         if (strcmp(state.stop_reason, "max_tokens") == 0) {
-            fprintf(stderr, "Warning: the response was cut off at %d tokens\n", max_tokens);
+            log_warn(&logger, "The response was cut off at %d tokens", max_tokens);
         } else if (strcmp(state.stop_reason, "refusal") == 0) {
-            fprintf(stderr, "Warning: the model declined to respond\n");
+            log_warn(&logger, "The model declined to respond");
         }
         break;
     }
@@ -505,7 +505,7 @@ static int append_field(json_object *obj, const char *key, const char *s) {
     size_t len = strlen(s);
     char *n = malloc(old_len + len + 1);
     if (n == NULL) {
-        fprintf(stderr, "Error allocating memory for API response\n");
+        log_error(&logger, "Error allocating memory for API response");
         return 1;
     }
     memcpy(n, json_object_get_string(field), old_len);
@@ -530,13 +530,13 @@ static int query_event(const char *event, const char *data, void *user_data) {
     }
     obj = json_tokener_parse(data);
     if (!json_object_is_type(obj, json_type_object)) {
-        fprintf(stderr, "Error parsing streamed response: %s\n", data);
+        log_error(&logger, "Error parsing streamed response: %s", data);
         goto term;
     }
     if (strcmp(event, "error") == 0) {
         if (!sse_print_error(data)) {
             output_end_line();
-            fprintf(stderr, "API error: %s\n", data);
+            log_error(&logger, "API error: %s", data);
         }
         goto term;
     }
@@ -549,13 +549,13 @@ static int query_event(const char *event, const char *data, void *user_data) {
         }
     } else if (strncmp(event, "content_block_", 14) == 0) {
         if (!json_object_object_get_ex(obj, "index", &index_obj) || json_object_get_int(index_obj) < 0) {
-            fprintf(stderr, "Error getting content block index: %s\n", data);
+            log_error(&logger, "Error getting content block index: %s", data);
             goto term;
         }
         size_t index = (size_t)json_object_get_int(index_obj);
         if (strcmp(event, "content_block_start") == 0) {
             if (!json_object_object_get_ex(obj, "content_block", &block) || !json_object_is_type(block, json_type_object)) {
-                fprintf(stderr, "Error getting content block: %s\n", data);
+                log_error(&logger, "Error getting content block: %s", data);
                 goto term;
             }
             /* The block outlives the event, so it gets its own reference. */
@@ -564,13 +564,13 @@ static int query_event(const char *event, const char *data, void *user_data) {
                 goto term;
             }
         } else if ((block = json_object_array_get_idx(state->content, index)) == NULL) {
-            fprintf(stderr, "Error: content block %zu was never started\n", index);
+            log_error(&logger, "Content block %zu was never started", index);
             goto term;
         } else if (strcmp(event, "content_block_delta") == 0) {
             json_object *delta = NULL;
             json_object *type = NULL;
             if (!json_object_object_get_ex(obj, "delta", &delta) || !json_object_object_get_ex(delta, "type", &type)) {
-                fprintf(stderr, "Error getting content block delta: %s\n", data);
+                log_error(&logger, "Error getting content block delta: %s", data);
                 goto term;
             }
             const char *t = json_object_get_string(type);
@@ -602,7 +602,7 @@ static int query_event(const char *event, const char *data, void *user_data) {
                 json_object *input = s[0] != '\0' ? json_tokener_parse(s) : json_object_new_object();
                 if (!json_object_is_type(input, json_type_object)) {
                     json_object_put(input);
-                    fprintf(stderr, "Error parsing tool input: %s\n", s);
+                    log_error(&logger, "Error parsing tool input: %s", s);
                     goto term;
                 }
                 json_object_object_add(block, "input", input);
@@ -625,7 +625,7 @@ static json_object *query_get_history(void) {
     debug_enter();
     json_object *history_obj = json_object_new_array();
     if (history_obj == NULL) {
-        fprintf(stderr, "Error creating new JSON object\n");
+        log_error(&logger, "Error creating new JSON object");
         debug_return(NULL);
     }
     json_object *context_history_obj = context_get_history();
@@ -670,7 +670,7 @@ static json_object *use_tools(json_object *content) {
     debug_enter();
     json_object *results = json_object_new_array();
     if (results == NULL) {
-        fprintf(stderr, "Error creating new JSON object\n");
+        log_error(&logger, "Error creating new JSON object");
         debug_return(NULL);
     }
     for (size_t i = 0, n = json_object_array_length(content); i < n; i++) {
@@ -683,14 +683,14 @@ static json_object *use_tools(json_object *content) {
             continue;
         }
         if (!json_object_object_get_ex(block, "id", &id) || !json_object_object_get_ex(block, "name", &name)) {
-            fprintf(stderr, "Error getting tool call id or name\n");
+            log_error(&logger, "Error getting tool call id or name");
             goto fail;
         }
         json_object_object_get_ex(block, "input", &input);
         debug("Received tool call: %s\n", json_object_to_json_string_ext(block, JSON_C_TO_STRING_PLAIN));
         char *output = function_invoke(json_object_get_string(name), input);
         if (output == NULL) {
-            fprintf(stderr, "Tool function returned a NULL result\n");
+            log_error(&logger, "Tool function returned a NULL result");
             goto fail;
         }
         json_object *result = json_object_new_object();
@@ -711,7 +711,7 @@ static size_t write_callback(void *contents, size_t size, size_t nmemb, void *us
     size_t len = size * nmemb;
     char *data = realloc(buffer->data, buffer->len + len + 1);
     if (data == NULL) {
-        fprintf(stderr, "Error allocating memory for API response\n");
+        log_error(&logger, "Error allocating memory for API response");
         return 0;
     }
     memcpy(data + buffer->len, contents, len);

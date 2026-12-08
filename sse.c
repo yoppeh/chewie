@@ -44,7 +44,7 @@ int sse_perform(sse_parser_t *p) {
     }
     if (res != CURLE_OK) {
         output_end_line();
-        fprintf(stderr, "API request error: %s\n", curl_easy_strerror(res));
+        log_error(&logger, "API request error: %s", curl_easy_strerror(res));
         debug_return(1);
     }
     if (p->raw) {
@@ -52,9 +52,9 @@ int sse_perform(sse_parser_t *p) {
         curl_easy_getinfo(p->curl, CURLINFO_RESPONSE_CODE, &status);
         debug("raw response (HTTP status %ld): %s\n", status, p->body.s != NULL ? p->body.s : "");
         if (p->body.s == NULL || !sse_print_error(p->body.s)) {
-            fprintf(stderr, "Error: unexpected response from API (HTTP status %ld)\n", status);
+            log_error(&logger, "Unexpected response from API (HTTP status %ld)", status);
             if (p->body.s != NULL) {
-                fprintf(stderr, "%s\n", p->body.s);
+                log_error(&logger, "%s", p->body.s);
             }
         }
         debug_return(1);
@@ -90,11 +90,11 @@ bool sse_print_error(const char *data) {
     if (json_object_is_type(o, json_type_object) && json_object_object_get_ex(o, "error", &error) && error != NULL) {
         output_end_line();
         if (json_object_is_type(error, json_type_string)) {
-            fprintf(stderr, "API error: %s\n", json_object_get_string(error));
+            log_error(&logger, "API error: %s", json_object_get_string(error));
         } else if (json_object_object_get_ex(error, "message", &message) && message != NULL) {
-            fprintf(stderr, "API error: %s\n", json_object_get_string(message));
+            log_error(&logger, "API error: %s", json_object_get_string(message));
         } else {
-            fprintf(stderr, "API error: %s\n", json_object_to_json_string_ext(error, JSON_C_TO_STRING_PLAIN));
+            log_error(&logger, "API error: %s", json_object_to_json_string_ext(error, JSON_C_TO_STRING_PLAIN));
         }
         found = true;
     }
@@ -110,7 +110,7 @@ static int buffer_append(sse_buffer_t *b, const char *s, size_t len) {
         }
         char *n = realloc(b->s, cap);
         if (n == NULL) {
-            fprintf(stderr, "Error allocating memory for API response\n");
+            log_error(&logger, "Error allocating memory for API response");
             return 1;
         }
         b->s = n;

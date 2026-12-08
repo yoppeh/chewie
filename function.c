@@ -44,10 +44,7 @@ int function_load(const char *fn, json_object *settings) {
   /* Function support is not available (Lua was removed). Don't fail the
      whole run because a function file was requested or saved in the
      context; just say it's being ignored. */
-  fprintf(stderr,
-          "Warning: function support is not available; ignoring function "
-          "file \"%s\" (reset the context with \"r\" to stop this warning)\n",
-          fn);
+  log_warn(&logger, "Function support is not available; ignoring function file \"%s\" (reset the context with --reset to stop this warning)", fn);
   debug_return(0);
 }
 

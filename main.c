@@ -33,13 +33,23 @@
 #include "ollama.h"
 #include "openai.h"
 
+log_t logger;
+
+static void close_log(void);
+
 int main(int ac, char **av) {
+    if (log_init(&logger, stderr, LOG_LEVEL_WARN, "chewie") != LOG_OK) {
+        fprintf(stderr, "chewie: unable to set up the log\n");
+        return 1;
+    }
+    /* Registered first, so it runs after any exit handler that logs. */
+    atexit(close_log);
     debug_enter();
     json_object *actions_obj = json_object_new_object();
     json_object *settings_obj = json_object_new_object();
     int result = 1;
     if (actions_obj == NULL || settings_obj == NULL) {
-        fprintf(stderr, "Error initializing JSON object\n");
+        log_error(&logger, "Error initializing JSON object");
         goto term;
     }
     if (function_init()) {
@@ -77,4 +87,8 @@ term:
     }
     debug("Exiting with result = %i\n", result);
     debug_return(result);
+}
+
+static void close_log(void) {
+    log_free(&logger);
 }

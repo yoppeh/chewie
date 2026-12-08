@@ -27,7 +27,7 @@ int file_append_tmp(FILE **f, const char *s) {
   if (*f == NULL) {
     *f = tmpfile();
     if (*f == NULL) {
-      perror("Error creating a temporary context file");
+      log_error(&logger, "Error creating a temporary context file: %s", strerror(errno));
       debug_return(1);
     }
   }
@@ -78,11 +78,11 @@ char *file_read(const char *filename) {
   }
   fd = open(filename, O_RDONLY);
   if (fd == -1) {
-    fprintf(stderr, "Unable to open file \"%s\"\n", filename);
+    log_error(&logger, "Unable to open file \"%s\"", filename);
     goto err;
   }
   if (fstat(fd, &sb) != 0) {
-    fprintf(stderr, "Unable to stat file \"%s\"\n", filename);
+    log_error(&logger, "Unable to stat file \"%s\"", filename);
     goto err;
   }
   if (sb.st_size == 0) {
@@ -90,12 +90,11 @@ char *file_read(const char *filename) {
   }
   c = malloc(sb.st_size + 1);
   if (c == NULL) {
-    fprintf(stderr, "Unable to allocate %lld byte buffer for reading file\n",
-            sb.st_size);
+    log_error(&logger, "Unable to allocate %lld byte buffer for reading file", sb.st_size);
     goto err;
   }
   if (read(fd, c, sb.st_size) == -1) {
-    fprintf(stderr, "Unable to read file \"%s\"\n", filename);
+    log_error(&logger, "Unable to read file \"%s\"", filename);
     goto err;
   }
   c[sb.st_size] = 0; // Null-terminate
@@ -112,7 +111,7 @@ extern char *file_read_tmp(FILE **f) {
   debug_enter();
   if (*f != NULL) {
     if (fseek(*f, 0L, SEEK_END) == -1) {
-      perror("Unable to determine size of temporary context file");
+      log_error(&logger, "Unable to determine size of temporary context file: %s", strerror(errno));
       debug_return(NULL);
     }
     long len = ftell(*f);
@@ -151,11 +150,11 @@ void file_write(const char *filename, const char *data) {
   mode |= S_IROTH;
   fd = open(filename, O_WRONLY | O_TRUNC | O_CREAT, mode);
   if (fd == -1) {
-    fprintf(stderr, "Unable to open/create context file \"%s\"\n", filename);
+    log_error(&logger, "Unable to open/create context file \"%s\"", filename);
     goto err;
   }
   if (write(fd, data, strlen(data)) == -1) {
-    fprintf(stderr, "Unable to write context file \"%s\"\n", filename);
+    log_error(&logger, "Unable to write context file \"%s\"", filename);
     goto err;
   }
   close(fd);

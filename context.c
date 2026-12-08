@@ -53,7 +53,7 @@ void context_add_history(const char *prompt, const char *response, const int64_t
     }
     if (!json_object_object_get_ex(context_obj, CONTEXT_KEY_HISTORY, &history_obj) || !json_object_is_type(history_obj, json_type_array)) {
         if (history_obj != NULL) {
-            fprintf(stderr, "Warning: context history is not a list; starting a new history\n");
+            log_warn(&logger, "Context history is not a list; starting a new history");
         }
         history_obj = json_object_new_array();
         if (history_obj == NULL) {
@@ -151,7 +151,7 @@ int context_dump_history(void) {
     debug_enter();
     int result = 1;
     if (context_obj == NULL) {
-        fprintf(stderr, "Error parsing context file\n");
+        log_error(&logger, "Error parsing context file");
         debug_return(1);
     }
     json_object *history_obj = NULL;
@@ -166,22 +166,22 @@ int context_dump_history(void) {
         json_object *response_obj = NULL;
         json_object *timestamp_obj = NULL;
         if (query_obj == NULL) {
-            fprintf(stderr, "Error getting history item\n");
+            log_error(&logger, "Error getting history item");
             goto term;
         }
         json_object_object_get_ex(query_obj, CONTEXT_KEY_PROMPT, &prompt_obj);
         if (prompt_obj == NULL) {
-            fprintf(stderr, "Error getting prompt from history\n");
+            log_error(&logger, "Error getting prompt from history");
             goto term;
         }
         json_object_object_get_ex(query_obj, CONTEXT_KEY_RESPONSE, &response_obj);
         if (response_obj == NULL) {
-            fprintf(stderr, "Error getting AI response from history\n");
+            log_error(&logger, "Error getting AI response from history");
             goto term;
         }
         json_object_object_get_ex(query_obj, CONTEXT_KEY_TIMESTAMP, &timestamp_obj);
         if (timestamp_obj == NULL) {
-            fprintf(stderr, "Error getting query timestamp from history\n");
+            log_error(&logger, "Error getting query timestamp from history");
             goto term;
         }
         time_t ts = json_object_get_int64(timestamp_obj);
@@ -314,7 +314,7 @@ int context_set(const char *field, json_object *obj) {
         debug_return(1);
     }
     if (json_object_object_add(context_obj, field, json_object_get(obj))) {
-        fprintf(stderr, "Error adding field \"%s\" to context object\n", field);
+        log_error(&logger, "Error adding field \"%s\" to context object", field);
         debug_return(1);
     }
     debug_return(0);
@@ -422,7 +422,7 @@ json_object *read_context_file(const char *fn) {
     json_tokener *json = NULL;
     json_object *obj = NULL;
     if (fn == NULL) {
-        fprintf(stderr, "No context filename\n");
+        log_error(&logger, "No context filename");
         debug_return(NULL);
     }
     context = file_read(fn);
@@ -435,7 +435,7 @@ json_object *read_context_file(const char *fn) {
     }
     obj = json_tokener_parse_ex(json, context, strlen(context));
     if (obj != NULL && !json_object_is_type(obj, json_type_object)) {
-        fprintf(stderr, "Context file \"%s\" is not a JSON object; starting a new context\n", fn);
+        log_warn(&logger, "Context file \"%s\" is not a JSON object; starting a new context", fn);
         json_object_put(obj);
         obj = NULL;
     }
