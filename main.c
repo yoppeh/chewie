@@ -33,11 +33,6 @@
 #include "ollama.h"
 #include "openai.h"
 
-#ifdef DEBUG
-int indent_level = 0;
-char *indent_string = "                                                                                ";
-#endif
-
 int main(int ac, char **av) {
     debug_enter();
     json_object *actions_obj = json_object_new_object();
@@ -81,5 +76,5 @@ term:
         json_object_put(settings_obj);
     }
     debug("Exiting with result = %i\n", result);
-    debug_return result;
+    debug_return(result);
 }

@@ -26,7 +26,7 @@ static void function_exit(void);
 int function_init(void) {
   debug_enter();
   atexit(function_exit);
-  debug_return 0;
+  debug_return(0);
 }
 
 char *function_invoke(const char *name, json_object *args) {
@@ -35,7 +35,7 @@ char *function_invoke(const char *name, json_object *args) {
   debug_enter();
   char *result = NULL;
   debug("Function result: %s\n", result);
-  debug_return result;
+  debug_return(result);
 }
 
 int function_load(const char *fn, json_object *settings) {
@@ -48,10 +48,10 @@ int function_load(const char *fn, json_object *settings) {
           "Warning: function support is not available; ignoring function "
           "file \"%s\" (reset the context with \"r\" to stop this warning)\n",
           fn);
-  debug_return 0;
+  debug_return(0);
 }
 
 static void function_exit(void) {
   debug_enter();
-  debug_return;
+  debug_return();
 }

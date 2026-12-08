@@ -24,5 +24,5 @@ char *input_get(void) {
     while (fgets(input_buffer, INPUT_BUFFER_SIZE, stdin) != NULL) {
         file_append_tmp(&tmp_file, input_buffer);
     }
-    debug_return file_read_tmp(&tmp_file);
+    debug_return(file_read_tmp(&tmp_file));
 }

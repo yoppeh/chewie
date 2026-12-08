@@ -68,17 +68,17 @@ static api_interface_t ollama_api_interface = {
 
 const api_interface_t *ollama_get_aip_interface(void) {
     debug_enter();
-    debug_return &ollama_api_interface;
+    debug_return(&ollama_api_interface);
 }
 
 static const char *get_api_name(void) {
     debug_enter();
-    debug_return "ollama";
+    debug_return("ollama");
 }
 
 static action_t **get_actions(void) {
     debug_enter();
-    debug_return NULL;
+    debug_return(NULL);
 }
 
 static const char *get_default_host(void) {
@@ -100,12 +100,12 @@ static const char *get_default_host(void) {
     } else {
         host = strdup(default_host);
     }
-    debug_return host;
+    debug_return(host);
 }
 
 static const char *get_default_model(void) {
     debug_enter();
-    debug_return strdup(default_model);
+    debug_return(strdup(default_model));
 }
 
 static char *get_endpoint(const char *host, const char *api_endpoint) {
@@ -115,11 +115,11 @@ static char *get_endpoint(const char *host, const char *api_endpoint) {
     endpoint = malloc(endpoint_size);
     if (endpoint == NULL) {
         fprintf(stderr, "Error allocating memory for API endpoint\n");
-        debug_return NULL;
+        debug_return(NULL);
     }
     strncpy(endpoint, host, endpoint_size);
     strncat(endpoint, api_endpoint, endpoint_size);
-    debug_return endpoint;
+    debug_return(endpoint);
 }
 
 static size_t list_models_callback(char *ptr, size_t size, size_t nmemb, void *userdata) {
@@ -132,11 +132,11 @@ static size_t list_models_callback(char *ptr, size_t size, size_t nmemb, void *u
     json_object *json_obj = json_tokener_parse_ex(json, ptr, len);
     jerr = json_tokener_get_error(json);
     if (jerr == json_tokener_continue) {
-        debug_return len;
+        debug_return(len);
     }
     if (jerr != json_tokener_success) {
         fprintf(stderr, "Error parsing JSON response: %s\n", json_tokener_error_desc(jerr));
-        debug_return 0;
+        debug_return(0);
     }
     if (!json_object_is_type(json_obj, json_type_object)) {
         fprintf(stderr, "Response doesn't appear to be a JSON object\n");
@@ -171,7 +171,7 @@ term:
     /* model_list points into json_obj's strings, so free json_obj last. */
     free(model_list);
     json_object_put(json_obj);
-    debug_return result;
+    debug_return(result);
 }
 
 static void ollama_exit(void) {
@@ -189,7 +189,7 @@ static void ollama_exit(void) {
         curl_headers = NULL;
     }
     curl_global_cleanup();
-    debug_return;
+    debug_return();
 }
 
 static int ollama_init(void) {
@@ -198,19 +198,19 @@ static int ollama_init(void) {
     res = curl_global_init(CURL_GLOBAL_DEFAULT);
     if (res != CURLE_OK) {
         fprintf(stderr, "API request error: %s\n", curl_easy_strerror(res));
-        debug_return 1;
+        debug_return(1);
     }
     curl = curl_easy_init();
     if (curl == NULL) {
         fprintf(stderr, "API request error: couldn't initialize curl\n");
-        debug_return 1;
+        debug_return(1);
     }
     json = json_tokener_new();
     if (json == NULL) {
         fprintf(stderr, "JSON parser error: couldn't initialize JSON parser\n");
-        debug_return 1;
+        debug_return(1);
     }
-    debug_return 0;
+    debug_return(0);
 }
 
 static int print_model_list(json_object *options) {
@@ -242,7 +242,7 @@ static int print_model_list(json_object *options) {
 term:
     free(endpoint);
     ollama_exit();
-    debug_return result;
+    debug_return(result);
 }
 
 static int query(json_object *options) {
@@ -341,7 +341,7 @@ term:
     json_object_put(query_obj);
     free(endpoint);
     ollama_exit();
-    debug_return result;
+    debug_return(result);
 }
 
 static int handle_query_object(json_object *json_obj) {
@@ -350,13 +350,13 @@ static int handle_query_object(json_object *json_obj) {
     static FILE *tmp_context = NULL;
     json_object *data = NULL;
     if (!json_object_is_type(json_obj, json_type_object)) {
-        debug_return 0;
+        debug_return(0);
     }
     if (json_object_object_get_ex(json_obj, "error", &data)) {
         fprintf(stderr, "\n>> Error: %s\n", json_object_get_string(data));
         query_failed = true;
         /* Stop the transfer; query() reports the failure. */
-        debug_return 1;
+        debug_return(1);
     }
     if (json_object_object_get_ex(json_obj, "response", &data)) {
         const char *response = json_object_get_string(data);
@@ -381,7 +381,7 @@ static int handle_query_object(json_object *json_obj) {
             free(response);
             free(embeddings);
             query_failed = true;
-            debug_return 1;
+            debug_return(1);
         }
         if (embeddings != NULL) {
             json_object *embeddings_obj = json_tokener_parse(embeddings);
@@ -397,7 +397,7 @@ static int handle_query_object(json_object *json_obj) {
         free(embeddings);
         query_done = true;
     }
-    debug_return 0;
+    debug_return(0);
 }
 
 static size_t query_callback(char *ptr, size_t size, size_t nmemb, void *userdata) {
@@ -415,20 +415,20 @@ static size_t query_callback(char *ptr, size_t size, size_t nmemb, void *userdat
         }
         if (jerr != json_tokener_success) {
             fprintf(stderr, "Error parsing JSON response: %s\n", json_tokener_error_desc(jerr));
-            debug_return 0;
+            debug_return(0);
         }
         offset += json_tokener_get_parse_end(json);
         json_tokener_reset(json);
         int r = handle_query_object(json_obj);
         json_object_put(json_obj);
         if (r != 0) {
-            debug_return 0;
+            debug_return(0);
         }
         while (offset < len && (ptr[offset] == '\n' || ptr[offset] == '\r' || ptr[offset] == ' ')) {
             offset++;
         }
     }
-    debug_return len;
+    debug_return(len);
 }
 
 static int get_embeddings(json_object *settings) {
@@ -480,7 +480,7 @@ term:
     json_object_put(query_obj);
     free(endpoint);
     ollama_exit();
-    debug_return result;
+    debug_return(result);
 }
 
 static size_t get_embeddings_callback(char *ptr, size_t size, size_t nmemb, void *userdata) {
@@ -492,11 +492,11 @@ static size_t get_embeddings_callback(char *ptr, size_t size, size_t nmemb, void
     json_object *json_obj = json_tokener_parse_ex(json, ptr, len);
     jerr = json_tokener_get_error(json);
     if (jerr == json_tokener_continue) {
-        debug_return len;
+        debug_return(len);
     }
     if (jerr != json_tokener_success) {
         fprintf(stderr, "Error parsing JSON response: %s\n", json_tokener_error_desc(jerr));
-        debug_return 0;
+        debug_return(0);
     }
     json_object *error = json_object_object_get(json_obj, "error");
     if (error != NULL) {
@@ -519,7 +519,7 @@ static size_t get_embeddings_callback(char *ptr, size_t size, size_t nmemb, void
     result = len;
 term:
     json_object_put(json_obj);
-    debug_return result;
+    debug_return(result);
 }
 
 static void setup_curl(json_object *query_obj, const char *endpoint, curl_callback_t callback) {
@@ -536,10 +536,10 @@ static void setup_curl(json_object *query_obj, const char *endpoint, curl_callba
     }
     curl_easy_setopt(curl, CURLOPT_URL, endpoint);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, callback);
-    debug_return;
+    debug_return();
 }
 
 static int string_compare(const void *a, const void *b) {
     debug_enter();
-    debug_return strcmp(*(char **)a, *(char **)b);
+    debug_return(strcmp(*(char **)a, *(char **)b));
 }

@@ -63,7 +63,7 @@ endif
 
 LIBS = -lcurl -ljson-c
 
-OBJS = main.o action.o anthropic.o api.o configure.o context.o copt.o file.o function.o google.o input.o ollama.o openai.o output.o sse.o
+OBJS = main.o action.o anthropic.o api.o configure.o context.o copt.o debug.o file.o function.o google.o input.o ollama.o openai.o output.o sse.o
 
 .PHONY: all bear clean install uninstall
 
@@ -77,21 +77,22 @@ clean:
 	- rm -f chewie
 	- rm -f *.o
 
-action.o : chewie.h action.h api.h configure.h context.h file.h setting.h
-anthropic.o : chewie.h action.h anthropic.h api.h context.h file.h function.h output.h setting.h sse.h
-api.o : chewie.h anthropic.h api.h google.h ollama.h openai.h setting.h
-configure.o : chewie.h action.h api.h configure.h context.h copt.h file.h setting.h
-context.o : chewie.h context.h file.h
+action.o : chewie.h debug.h action.h api.h configure.h context.h file.h setting.h
+anthropic.o : chewie.h debug.h action.h anthropic.h api.h context.h file.h function.h output.h setting.h sse.h
+api.o : chewie.h debug.h anthropic.h api.h google.h ollama.h openai.h setting.h
+configure.o : chewie.h debug.h action.h api.h configure.h context.h copt.h file.h setting.h
+context.o : chewie.h debug.h context.h file.h
 copt.o : copt.h
-file.o : chewie.h file.h
-function.o : chewie.h function.h
-google.o : chewie.h action.h api.h context.h file.h function.h google.h output.h setting.h sse.h
-input.o : chewie.h file.h input.h
-main.o : chewie.h action.h configure.h context.h file.h input.h ollama.h openai.h
-ollama.o : chewie.h api.h context.h file.h ollama.h setting.h
-openai.o : chewie.h api.h context.h file.h openai.h output.h setting.h sse.h
-output.o : chewie.h file.h output.h setting.h
-sse.o : chewie.h output.h sse.h
+debug.o : debug.h
+file.o : chewie.h debug.h file.h
+function.o : chewie.h debug.h function.h
+google.o : chewie.h debug.h action.h api.h context.h file.h function.h google.h output.h setting.h sse.h
+input.o : chewie.h debug.h file.h input.h
+main.o : chewie.h debug.h action.h configure.h context.h file.h input.h ollama.h openai.h
+ollama.o : chewie.h debug.h api.h context.h file.h ollama.h setting.h
+openai.o : chewie.h debug.h api.h context.h file.h openai.h output.h setting.h sse.h
+output.o : chewie.h debug.h file.h output.h setting.h
+sse.o : chewie.h debug.h output.h sse.h
 
 chewie : $(OBJS)
 	$(CC) $(LDFLAGS) $^ $(LIBS) -o $@

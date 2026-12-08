@@ -49,7 +49,7 @@ void context_add_history(const char *prompt, const char *response, const int64_t
     json_object *response_obj = NULL;
     json_object *timestamp_obj = NULL;
     if (context_obj == NULL) {
-        debug_return;
+        debug_return();
     }
     if (!json_object_object_get_ex(context_obj, CONTEXT_KEY_HISTORY, &history_obj) || !json_object_is_type(history_obj, json_type_array)) {
         if (history_obj != NULL) {
@@ -57,7 +57,7 @@ void context_add_history(const char *prompt, const char *response, const int64_t
         }
         history_obj = json_object_new_array();
         if (history_obj == NULL) {
-            debug_return;
+            debug_return();
         }
         json_object_object_add(context_obj, CONTEXT_KEY_HISTORY, history_obj);
     }
@@ -83,17 +83,17 @@ void context_add_history(const char *prompt, const char *response, const int64_t
         json_object_put(prompt_obj);
         json_object_put(response_obj);
     }
-    debug_return;
+    debug_return();
 }
 
 json_object *context_get(const char *field) {
     debug_enter();
     json_object *result = NULL;
     if (context_obj == NULL) {
-        debug_return NULL;
+        debug_return(NULL);
     }
     json_object_object_get_ex(context_obj, field, &result);
-    debug_return result;
+    debug_return(result);
 }
 
 void context_load(const char *fn) {
@@ -107,12 +107,12 @@ void context_load(const char *fn) {
         context_fn = strdup(fn);
         context_obj = read_context_file(fn);
         if (context_obj != NULL) {
-            debug_return;
+            debug_return();
         }
     }
     debug("creating new context_obj\n");
     context_obj = json_object_new_object();
-    debug_return;
+    debug_return();
 }
 
 void context_new(const char *fn) {
@@ -126,7 +126,7 @@ void context_new(const char *fn) {
         json_object_put(context_obj);
     }
     context_obj = json_object_new_object();
-    debug_return;
+    debug_return();
 }
 
 void context_clear_provider_settings(void) {
@@ -135,16 +135,16 @@ void context_clear_provider_settings(void) {
         json_object_object_del(context_obj, CONTEXT_KEY_AI_HOST);
         json_object_object_del(context_obj, CONTEXT_KEY_MODEL);
     }
-    debug_return;
+    debug_return();
 }
 
 int context_delete_system_prompt(void) {
     debug_enter();
     if (context_obj == NULL) {
-        debug_return 1;
+        debug_return(1);
     }
     json_object_object_del(context_obj, CONTEXT_KEY_SYSTEM_PROMPT);
-    debug_return 0;
+    debug_return(0);
 }
 
 int context_dump_history(void) {
@@ -152,7 +152,7 @@ int context_dump_history(void) {
     int result = 1;
     if (context_obj == NULL) {
         fprintf(stderr, "Error parsing context file\n");
-        debug_return 1;
+        debug_return(1);
     }
     json_object *history_obj = NULL;
     json_object_object_get_ex(context_obj, CONTEXT_KEY_HISTORY, &history_obj);
@@ -191,7 +191,7 @@ int context_dump_history(void) {
     }
     result = 0;
 term:
-    debug_return result;
+    debug_return(result);
 }
 
 const char *context_get_ai_host(void) {
@@ -208,7 +208,7 @@ const char *context_get_ai_host(void) {
     }
     ai_host = json_object_get_string(ai_host_obj);
 term:
-    debug_return ai_host;
+    debug_return(ai_host);
 }
 
 const char *context_get_ai_provider(void) {
@@ -223,7 +223,7 @@ const char *context_get_ai_provider(void) {
     }
     ai_provider = json_object_get_string(ai_provider_obj);
 term:
-    debug_return ai_provider;
+    debug_return(ai_provider);
 }
 
 const char *context_get_function_filename(void) {
@@ -238,7 +238,7 @@ const char *context_get_function_filename(void) {
     }
     fn = json_object_get_string(fn_obj);
 term:
-    debug_return fn;
+    debug_return(fn);
 }
 
 const char *context_get_model(void) {
@@ -255,7 +255,7 @@ const char *context_get_model(void) {
         model = json_object_get_string(model_obj);
     }
 term:
-    debug_return model;
+    debug_return(model);
 }
 
 const char *context_get_system_prompt(void) {
@@ -275,7 +275,7 @@ const char *context_get_system_prompt(void) {
     }
     result = strdup(system_prompt);
 term:
-    debug_return result;
+    debug_return(result);
 }
 
 json_object *context_get_history(void) {
@@ -283,41 +283,41 @@ json_object *context_get_history(void) {
     json_object *history_obj = NULL;
     if (context_obj == NULL) {
         debug("No context object\n");
-        debug_return NULL;
+        debug_return(NULL);
     }
     if (!json_object_object_get_ex(context_obj, CONTEXT_KEY_HISTORY, &history_obj)) {
         debug("No history object\n");
-        debug_return NULL;
+        debug_return(NULL);
     }
     debug("history_obj: %s\n", json_object_to_json_string_ext(history_obj, JSON_C_TO_STRING_PRETTY));
-    debug_return history_obj;
+    debug_return(history_obj);
 }
 
 const char *context_get_history_prompt(json_object *entry) {
     debug_enter();
-    debug_return json_object_get_string(json_object_object_get(entry, CONTEXT_KEY_PROMPT));
+    debug_return(json_object_get_string(json_object_object_get(entry, CONTEXT_KEY_PROMPT)));
 }
 
 const char *context_get_history_response(json_object *entry) {
     debug_enter();
-    debug_return json_object_get_string(json_object_object_get(entry, CONTEXT_KEY_RESPONSE));
+    debug_return(json_object_get_string(json_object_object_get(entry, CONTEXT_KEY_RESPONSE)));
 }
 
 int64_t context_get_history_timestamp(json_object *entry) {
     debug_enter();
-    debug_return json_object_get_int64(json_object_object_get(entry, CONTEXT_KEY_TIMESTAMP));
+    debug_return(json_object_get_int64(json_object_object_get(entry, CONTEXT_KEY_TIMESTAMP)));
 }
 
 int context_set(const char *field, json_object *obj) {
     debug_enter();
     if (context_obj == NULL || obj == NULL || field == NULL) {
-        debug_return 1;
+        debug_return(1);
     }
     if (json_object_object_add(context_obj, field, json_object_get(obj))) {
         fprintf(stderr, "Error adding field \"%s\" to context object\n", field);
-        debug_return 1;
+        debug_return(1);
     }
-    debug_return 0;
+    debug_return(0);
 }
 
 int context_set_ai_host(const char *s) {
@@ -334,7 +334,7 @@ int context_set_ai_host(const char *s) {
     json_object_object_add(context_obj, CONTEXT_KEY_AI_HOST, ai_host_obj);
     result = 0;
 term:
-    debug_return result;
+    debug_return(result);
 }
 
 int context_set_ai_provider(const char *s) {
@@ -351,7 +351,7 @@ int context_set_ai_provider(const char *s) {
     json_object_object_add(context_obj, CONTEXT_KEY_AI_PROVIDER, ai_provider_obj);
     result = 0;
 term:
-    debug_return result;
+    debug_return(result);
 }
 
 int context_set_function_filename(const char *s) {
@@ -368,7 +368,7 @@ int context_set_function_filename(const char *s) {
     json_object_object_add(context_obj, CONTEXT_KEY_FUNCTION_FILENAME, fn_obj);
     result = 0;
 term:
-    debug_return result;
+    debug_return(result);
 }
 
 int context_set_model(const char *s) {
@@ -385,35 +385,35 @@ int context_set_model(const char *s) {
    json_object_object_add(context_obj, CONTEXT_KEY_MODEL, model_obj);
    result = 0;
 term:
-    debug_return result;
+    debug_return(result);
 }
 
 int context_set_system_prompt(const char *s) {
     debug_enter();
     if (s == NULL) {
-        debug_return 0;
+        debug_return(0);
     }
     json_object *system_prompt_obj = NULL;
     if (context_obj == NULL) {
-        debug_return 1;
+        debug_return(1);
     }
     system_prompt_obj = json_object_new_string(s);
     if (system_prompt_obj == NULL) {
-        debug_return 1;
+        debug_return(1);
     }
     json_object_object_add(context_obj, CONTEXT_KEY_SYSTEM_PROMPT, system_prompt_obj);
-    debug_return 0;
+    debug_return(0);
 }
 
 void context_update(void) {
     debug_enter();
     debug("writing context file \"%s\"\n", context_fn);
     if (context_fn == NULL || context_obj == NULL) {
-        debug_return;
+        debug_return();
     }
     const char *s = json_object_to_json_string_ext(context_obj, JSON_C_TO_STRING_PRETTY);
     file_write(context_fn, s);
-    debug_return;
+    debug_return();
 }
 
 json_object *read_context_file(const char *fn) {
@@ -423,11 +423,11 @@ json_object *read_context_file(const char *fn) {
     json_object *obj = NULL;
     if (fn == NULL) {
         fprintf(stderr, "No context filename\n");
-        debug_return NULL;
+        debug_return(NULL);
     }
     context = file_read(fn);
     if (context == NULL) {
-        debug_return NULL;
+        debug_return(NULL);
     }
     json = json_tokener_new();
     if (json == NULL) {
@@ -446,7 +446,7 @@ term:
     if (json != NULL) {
         json_tokener_free(json);
     }
-    debug_return obj;
+    debug_return(obj);
 }
 
 static json_object *new_trimmed_string(const char *s) {
@@ -454,5 +454,5 @@ static json_object *new_trimmed_string(const char *s) {
     const char *end = s + strlen(s);
     while (s < end && isspace((unsigned char)*s)) s++;
     while (end > s && isspace((unsigned char)end[-1])) end--;
-    debug_return json_object_new_string_len(s, (int)(end - s));
+    debug_return(json_object_new_string_len(s, (int)(end - s)));
 }

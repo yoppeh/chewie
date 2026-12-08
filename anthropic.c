@@ -89,7 +89,7 @@ static api_interface_t anthropic_api_interface = {
 
 const api_interface_t *anthropic_get_aip_interface(void) {
     debug_enter();
-    debug_return &anthropic_api_interface;
+    debug_return(&anthropic_api_interface);
 }
 
 static void anthropic_exit(void) {
@@ -103,7 +103,7 @@ static void anthropic_exit(void) {
         curl_headers = NULL;
     }
     curl_global_cleanup();
-    debug_return;
+    debug_return();
 }
 
 static int anthropic_init(void) {
@@ -111,24 +111,24 @@ static int anthropic_init(void) {
     CURLcode res = curl_global_init(CURL_GLOBAL_DEFAULT);
     if (res != CURLE_OK) {
         fprintf(stderr, "API request error: %s\n", curl_easy_strerror(res));
-        debug_return 1;
+        debug_return(1);
     }
     curl = curl_easy_init();
     if (curl == NULL) {
         fprintf(stderr, "Error initializing curl\n");
-        debug_return 1;
+        debug_return(1);
     }
-    debug_return 0;
+    debug_return(0);
 }
 
 static action_t **get_actions(void) {
     debug_enter();
-    debug_return NULL;
+    debug_return(NULL);
 }
 
 static const char *get_api_name(void) {
     debug_enter();
-    debug_return ai_provider;
+    debug_return(ai_provider);
 }
 
 static const char *get_default_host(void) {
@@ -148,19 +148,19 @@ static const char *get_default_host(void) {
     } else {
         host = strdup(default_host);
     }
-    debug_return host;
+    debug_return(host);
 }
 
 static const char *get_default_model(void) {
     debug_enter();
-    debug_return strdup(default_model);
+    debug_return(strdup(default_model));
 }
 
 static int get_embeddings(json_object *settings) {
     debug_enter();
     (void)settings;
     fprintf(stderr, "Error: %s doesn't provide an embeddings API\n", ai_provider);
-    debug_return 1;
+    debug_return(1);
 }
 
 static char *get_endpoint(const char *host, const char *api_endpoint) {
@@ -169,10 +169,10 @@ static char *get_endpoint(const char *host, const char *api_endpoint) {
     char *endpoint = malloc(endpoint_size);
     if (endpoint == NULL) {
         fprintf(stderr, "Error allocating memory for API endpoint\n");
-        debug_return NULL;
+        debug_return(NULL);
     }
     snprintf(endpoint, endpoint_size, "%s%s", host, api_endpoint);
-    debug_return endpoint;
+    debug_return(endpoint);
 }
 
 /**
@@ -183,12 +183,12 @@ static json_object *get_tools(json_object *options) {
     debug_enter();
     json_object *tools = NULL;
     if (!json_object_object_get_ex(options, SETTING_KEY_TOOLS, &tools) || !json_object_is_type(tools, json_type_array)) {
-        debug_return NULL;
+        debug_return(NULL);
     }
     json_object *result = json_object_new_array();
     if (result == NULL) {
         fprintf(stderr, "Error creating new JSON object\n");
-        debug_return NULL;
+        debug_return(NULL);
     }
     for (size_t i = 0, n = json_object_array_length(tools); i < n; i++) {
         json_object *tool = json_object_array_get_idx(tools, i);
@@ -201,7 +201,7 @@ static json_object *get_tools(json_object *options) {
         if (new_tool == NULL) {
             fprintf(stderr, "Error creating new JSON object\n");
             json_object_put(result);
-            debug_return NULL;
+            debug_return(NULL);
         }
         if (json_object_object_get_ex(function, "name", &value)) {
             json_object_object_add(new_tool, "name", json_object_get(value));
@@ -219,7 +219,7 @@ static json_object *get_tools(json_object *options) {
         }
         json_object_array_add(result, new_tool);
     }
-    debug_return result;
+    debug_return(result);
 }
 
 /**
@@ -239,13 +239,13 @@ static int setup_request(json_object *body, const char *endpoint) {
     const char *token = getenv("ANTHROPIC_API_KEY");
     if (token == NULL) {
         fprintf(stderr, "Error: ANTHROPIC_API_KEY is not set\n");
-        debug_return 1;
+        debug_return(1);
     }
     size_t auth_header_size = sizeof(auth_prefix) + strlen(token);
     char *auth_header = malloc(auth_header_size);
     if (auth_header == NULL) {
         fprintf(stderr, "Error allocating %zu bytes of memory for auth header\n", auth_header_size);
-        debug_return 1;
+        debug_return(1);
     }
     snprintf(auth_header, auth_header_size, "%s%s", auth_prefix, token);
     curl_easy_reset(curl);
@@ -265,7 +265,7 @@ static int setup_request(json_object *body, const char *endpoint) {
     }
     curl_easy_setopt(curl, CURLOPT_URL, endpoint);
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, curl_headers);
-    debug_return 0;
+    debug_return(0);
 }
 
 static json_object *perform_request(json_object *body, const char *endpoint) {
@@ -274,7 +274,7 @@ static json_object *perform_request(json_object *body, const char *endpoint) {
     json_object *response = NULL;
     json_object *error = NULL;
     if (setup_request(body, endpoint)) {
-        debug_return NULL;
+        debug_return(NULL);
     }
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_callback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, (void *)&buffer);
@@ -305,7 +305,7 @@ static json_object *perform_request(json_object *body, const char *endpoint) {
     }
 term:
     free(buffer.data);
-    debug_return response;
+    debug_return(response);
 }
 
 static int print_model_list(json_object *options) {
@@ -359,7 +359,7 @@ term:
     json_object_put(response);
     free(endpoint);
     anthropic_exit();
-    debug_return result;
+    debug_return(result);
 }
 
 static int query(json_object *options) {
@@ -488,7 +488,7 @@ term:
     output_free(&output);
     free(endpoint);
     anthropic_exit();
-    debug_return result;
+    debug_return(result);
 }
 
 /**
@@ -626,11 +626,11 @@ static json_object *query_get_history(void) {
     json_object *history_obj = json_object_new_array();
     if (history_obj == NULL) {
         fprintf(stderr, "Error creating new JSON object\n");
-        debug_return NULL;
+        debug_return(NULL);
     }
     json_object *context_history_obj = context_get_history();
     if (context_history_obj == NULL) {
-        debug_return history_obj;
+        debug_return(history_obj);
     }
     for (size_t i = 0, n = json_object_array_length(context_history_obj); i < n; i++) {
         json_object *entry = json_object_array_get_idx(context_history_obj, i);
@@ -653,12 +653,12 @@ static json_object *query_get_history(void) {
             json_object_array_add(history_obj, new_entry);
         }
     }
-    debug_return history_obj;
+    debug_return(history_obj);
 }
 
 static int string_compare(const void *a, const void *b) {
     debug_enter();
-    debug_return strcmp(*(char **)a, *(char **)b);
+    debug_return(strcmp(*(char **)a, *(char **)b));
 }
 
 /**
@@ -671,7 +671,7 @@ static json_object *use_tools(json_object *content) {
     json_object *results = json_object_new_array();
     if (results == NULL) {
         fprintf(stderr, "Error creating new JSON object\n");
-        debug_return NULL;
+        debug_return(NULL);
     }
     for (size_t i = 0, n = json_object_array_length(content); i < n; i++) {
         json_object *block = json_object_array_get_idx(content, i);
@@ -700,10 +700,10 @@ static json_object *use_tools(json_object *content) {
         free(output);
         json_object_array_add(results, result);
     }
-    debug_return results;
+    debug_return(results);
 fail:
     json_object_put(results);
-    debug_return NULL;
+    debug_return(NULL);
 }
 
 static size_t write_callback(void *contents, size_t size, size_t nmemb, void *user_data) {

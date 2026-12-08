@@ -30,7 +30,7 @@ void sse_init(sse_parser_t *p, CURL *curl, sse_event_func_t handler, void *user_
     p->curl = curl;
     p->handler = handler;
     p->user_data = user_data;
-    debug_return;
+    debug_return();
 }
 
 int sse_perform(sse_parser_t *p) {
@@ -40,12 +40,12 @@ int sse_perform(sse_parser_t *p) {
     CURLcode res = curl_easy_perform(p->curl);
     if (p->stopped) {
         /* The handler, or write_callback() on an allocation failure, already said why. */
-        debug_return 1;
+        debug_return(1);
     }
     if (res != CURLE_OK) {
         output_end_line();
         fprintf(stderr, "API request error: %s\n", curl_easy_strerror(res));
-        debug_return 1;
+        debug_return(1);
     }
     if (p->raw) {
         long status = 0;
@@ -57,16 +57,16 @@ int sse_perform(sse_parser_t *p) {
                 fprintf(stderr, "%s\n", p->body.s);
             }
         }
-        debug_return 1;
+        debug_return(1);
     }
     /* A stream may end without the blank line that ends its last event. */
     if (p->line.len > 0 && process_line(p, p->line.s, p->line.len) != 0) {
-        debug_return 1;
+        debug_return(1);
     }
     if (dispatch(p) != 0) {
-        debug_return 1;
+        debug_return(1);
     }
-    debug_return 0;
+    debug_return(0);
 }
 
 void sse_free(sse_parser_t *p) {
@@ -76,7 +76,7 @@ void sse_free(sse_parser_t *p) {
     free(p->data.s);
     free(p->body.s);
     memset(p, 0, sizeof(*p));
-    debug_return;
+    debug_return();
 }
 
 bool sse_print_error(const char *data) {
@@ -99,7 +99,7 @@ bool sse_print_error(const char *data) {
         found = true;
     }
     json_object_put(obj);
-    debug_return found;
+    debug_return(found);
 }
 
 static int buffer_append(sse_buffer_t *b, const char *s, size_t len) {

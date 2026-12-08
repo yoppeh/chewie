@@ -129,11 +129,11 @@ int configure(json_object *actions_obj, json_object *settings_obj, int ac, char 
     program_name = av[0];
     if (parse_args(actions_obj, settings_obj, ac, av) != 0) {
         debug("configure() parse_args() failed\n");
-        debug_return 1;
+        debug_return(1);
     }
     if (set_missing_ctx(actions_obj, settings_obj)) {
         debug("configure() set_missing_ctx() failed\n");
-        debug_return 1;
+        debug_return(1);
     }
     if (json_object_object_get_ex(actions_obj, ACTION_KEY_RESET_CONTEXT, NULL)) {
         debug("resetting context\n");
@@ -142,30 +142,30 @@ int configure(json_object *actions_obj, json_object *settings_obj, int ac, char 
     }
     /* The provider comes first, since the host and model defaults depend on it. */
     if (set_missing_aip(actions_obj, settings_obj) || set_missing_aih(actions_obj, settings_obj) || set_missing_fun(actions_obj, settings_obj) || set_missing_mdl(actions_obj, settings_obj) || set_missing_qry(actions_obj, settings_obj) || set_missing_sys(actions_obj, settings_obj)) {
-        debug_return 1;
+        debug_return(1);
     }
     const char *provider = json_object_get_string(json_object_object_get(settings_obj, SETTING_KEY_AI_PROVIDER));
     const api_interface_t *provider_interface = api_get_aip_interface(api_name_to_id(provider));
     if (provider_interface == NULL) {
         fprintf(stderr, "Invalid AI provider: \"%s\"\n", provider != NULL ? provider : "");
-        debug_return 1;
+        debug_return(1);
     }
     if (provider_interface->configure == NULL && json_object_object_get_ex(settings_obj, SETTING_KEY_EMBEDDING_MODEL, NULL)) {
         fprintf(stderr, "Error: %s doesn't take an embedding model\n", provider);
-        debug_return 1;
+        debug_return(1);
     }
     if (provider_interface->configure != NULL && provider_interface->configure(actions_obj, settings_obj) != 0) {
-        debug_return 1;
+        debug_return(1);
     }
     debug("actions_obj = %s\n", json_object_to_json_string(actions_obj));
     if (context_set_ai_host(json_object_get_string(json_object_object_get(settings_obj, SETTING_KEY_AI_HOST)))) {
-        debug_return 1;
+        debug_return(1);
     }
     if (context_set_ai_provider(json_object_get_string(json_object_object_get(settings_obj, SETTING_KEY_AI_PROVIDER)))) {
-        debug_return 1;
+        debug_return(1);
     }
     if (context_set_model(json_object_get_string(json_object_object_get(settings_obj, SETTING_KEY_AI_MODEL)))) {
-        debug_return 1;
+        debug_return(1);
     }
     debug("settings_obj = %s\n", json_object_to_json_string(settings_obj));
 #ifdef DEBUG
@@ -175,7 +175,7 @@ int configure(json_object *actions_obj, json_object *settings_obj, int ac, char 
     }
     debug_indent_dec();
 #endif
-    debug_return 0;
+    debug_return(0);
 }
 
 void configure_show_help(void) {
@@ -212,7 +212,7 @@ void configure_show_help(void) {
         short_form = NULL;
     }
     printf("An option that takes a VALUE can be given as --model=name or --model name, and -m=name, -m name or -mname. An optional [=VALUE] must follow an =, as in --query=text.\n");
-    debug_return;
+    debug_return();
 }
 
 /**
@@ -230,25 +230,25 @@ static int parse_args(json_object *actions_obj, json_object *settings_obj, int a
             break;
         case COPT_NO_MATCH:
             fprintf(stderr, "Unrecognized option \"%s\". Use --help to list the options.\n", av[index]);
-            debug_return 1;
+            debug_return(1);
         case COPT_MISSING_ARGUMENT:
             fprintf(stderr, "Option \"%s\" requires a value\n", option->option);
-            debug_return 1;
+            debug_return(1);
         case COPT_UNEXPECTED_ARGUMENT:
             fprintf(stderr, "Option \"%s\" doesn't take a value\n", option->option);
-            debug_return 1;
+            debug_return(1);
         case COPT_STOPPED:
             /* The callback has already reported the problem. */
-            debug_return 1;
+            debug_return(1);
         default:
             fprintf(stderr, "Error parsing the command line\n");
-            debug_return 1;
+            debug_return(1);
     }
     if (index < ac) {
         fprintf(stderr, "Unexpected argument \"%s\". An optional value must follow an =, as in --query=text.\n", av[index]);
-        debug_return 1;
+        debug_return(1);
     }
-    debug_return 0;
+    debug_return(0);
 }
 
 static int set_missing_aih(json_object *actions_obj, json_object *settings_obj) {
@@ -258,7 +258,7 @@ static int set_missing_aih(json_object *actions_obj, json_object *settings_obj) 
     if (json_object_object_get_ex(settings_obj, SETTING_KEY_AI_HOST, &value)) {
         context_set_ai_host(json_object_get_string(value));
         debug("host set on command line to %s\n", json_object_get_string(value));
-        debug_return 0;
+        debug_return(0);
     }
     char *host = NULL;
     const char *h = context_get_ai_host();
@@ -279,7 +279,7 @@ static int set_missing_aih(json_object *actions_obj, json_object *settings_obj) 
             api_id_t id = api_name_to_id(json_object_get_string(value));
             if (id == api_id_none) {
                 fprintf(stderr, "Invalid api name in environment variable \"%s\": \"%s\"\n", ENV_KEY_AI_PROVIDER, json_object_get_string(value));
-                debug_return 1;
+                debug_return(1);
             }
             const api_interface_t *api_interface = api_get_aip_interface(id);
             host = (char *)api_interface->get_default_host();
@@ -291,10 +291,10 @@ static int set_missing_aih(json_object *actions_obj, json_object *settings_obj) 
         free(host);
     } else {
         fprintf(stderr, "Error setting an API backend host\n");
-        debug_return 1;
+        debug_return(1);
     }
     context_set_ai_host(json_object_get_string(json_object_object_get(settings_obj, SETTING_KEY_AI_HOST)));
-    debug_return 0;
+    debug_return(0);
 }
 
 static int set_missing_aip(json_object *actions_obj, json_object *settings_obj) {
@@ -309,7 +309,7 @@ static int set_missing_aip(json_object *actions_obj, json_object *settings_obj) 
             context_clear_provider_settings();
         }
         context_set_ai_provider(json_object_get_string(value));
-        debug_return 0;
+        debug_return(0);
     }
     api_id_t id = api_id_default;
     const char *a = context_get_ai_provider();
@@ -320,7 +320,7 @@ static int set_missing_aip(json_object *actions_obj, json_object *settings_obj) 
         id = api_name_to_id(a);
         if (id == api_id_none) {
             fprintf(stderr, "Invalid api name in environment variable \"%s\": \"%s\"\n", ENV_KEY_AI_PROVIDER, a);
-            debug_return 1;
+            debug_return(1);
         }
     }
     const api_interface_t *api_interface = api_get_aip_interface(id);
@@ -328,7 +328,7 @@ static int set_missing_aip(json_object *actions_obj, json_object *settings_obj) 
     debug("setting provider to %s\n", api_name);
     json_object_object_add(settings_obj, SETTING_KEY_AI_PROVIDER, json_object_new_string(api_name));
     context_set_ai_provider(api_name);
-    debug_return 0;
+    debug_return(0);
 }
 
 static int set_missing_ctx(json_object *actions_obj, json_object *settings_obj) {
@@ -358,7 +358,7 @@ static int set_missing_ctx(json_object *actions_obj, json_object *settings_obj) 
     const char *h = getenv("HOME");
     if (h == NULL) {
         fprintf(stderr, "HOME is not set; use --context or %s to set the context file\n", ENV_KEY_CONTEXT_FILENAME);
-        debug_return 1;
+        debug_return(1);
     }
     int l = strlen(h);
     l++;
@@ -369,7 +369,7 @@ static int set_missing_ctx(json_object *actions_obj, json_object *settings_obj) 
     context_fn = malloc(l);
     if (context_fn == NULL) {
         fprintf(stderr, "Error setting context file path/name\n");
-        debug_return 1;
+        debug_return(1);
     }
     strcpy(context_fn, h);
     strcat(context_fn, d);
@@ -387,7 +387,7 @@ term:
     if (context_fn != NULL) {
         free(context_fn);
     }
-    debug_return result;
+    debug_return(result);
 }
 
 static int set_missing_fun(json_object *actions_obj, json_object *settings_obj) {
@@ -397,18 +397,18 @@ static int set_missing_fun(json_object *actions_obj, json_object *settings_obj) 
     if (json_object_object_get_ex(settings_obj, SETTING_KEY_FUNCTION_FILE, &value) && value != NULL) {
         const char *fn = json_object_get_string(value);
         if (context_set_function_filename(fn)) {
-            debug_return 1;
+            debug_return(1);
         }
         json_object_object_add(actions_obj, ACTION_KEY_LOAD_FUNCTION_FILE, json_object_new_string(fn));
         debug("function file is set to %s\n", fn);
-        debug_return 0;
+        debug_return(0);
     }
     const char *f = context_get_function_filename();
     if (f != NULL) {
         json_object_object_add(settings_obj, SETTING_KEY_FUNCTION_FILE, json_object_new_string(f));
         json_object_object_add(actions_obj, ACTION_KEY_LOAD_FUNCTION_FILE, json_object_new_string(f));
     }
-    debug_return 0;
+    debug_return(0);
 }
 
 static int set_missing_mdl(json_object *actions_obj, json_object *settings_obj) {
@@ -419,7 +419,7 @@ static int set_missing_mdl(json_object *actions_obj, json_object *settings_obj) 
     char *default_model = NULL;
     if (json_object_object_get_ex(settings_obj, SETTING_KEY_AI_MODEL, &value)) {
         debug("model is set to %s\n", json_object_get_string(value));
-        debug_return 0;
+        debug_return(0);
     }
     const char *m = context_get_model();
     debug("model in context file is %s\n", m);
@@ -441,32 +441,32 @@ static int set_missing_mdl(json_object *actions_obj, json_object *settings_obj) 
     }
     if (m == NULL) {
         fprintf(stderr, "Error setting a language model\n");
-        debug_return 1;
+        debug_return(1);
     }
     /* m may point into the context's current model string; both calls copy it before anything replaces that string. */
     json_object_object_add(settings_obj, SETTING_KEY_AI_MODEL, json_object_new_string(m));
     context_set_model(m);
     free(default_model);
-    debug_return 0;
+    debug_return(0);
 }
 
 static int set_missing_qry(json_object *actions_obj, json_object *settings_obj) {
     debug_enter();
     json_object *value;
     if (json_object_object_get_ex(settings_obj, SETTING_KEY_PROMPT, &value)) {
-        debug_return 0;
+        debug_return(0);
     }
     if (json_object_object_get_ex(actions_obj, ACTION_KEY_DUMP_QUERY_HISTORY, &value)) {
-        debug_return 0;
+        debug_return(0);
     }
     if (json_object_object_get_ex(actions_obj, ACTION_KEY_GET_EMBEDDINGS, &value)) {
-        debug_return 0;
+        debug_return(0);
     }
     if (json_object_object_get_ex(actions_obj, ACTION_KEY_LIST_MODELS, &value)) {
-        debug_return 0;
+        debug_return(0);
     }
     json_object_object_add(actions_obj, ACTION_KEY_QUERY, NULL);
-    debug_return 0;
+    debug_return(0);
 }
 
 static int set_missing_sys(json_object *actions_obj, json_object *settings_obj) {
@@ -475,15 +475,15 @@ static int set_missing_sys(json_object *actions_obj, json_object *settings_obj) 
     json_object *value;
     if (json_object_object_get_ex(settings_obj, SETTING_KEY_SYSTEM_PROMPT, &value)) {
         context_set_system_prompt(json_object_get_string(value));
-        debug_return 0;
+        debug_return(0);
     }
     const char *s = context_get_system_prompt();
     if (s == NULL) {
-         debug_return 0;
+         debug_return(0);
     }
     json_object_object_add(settings_obj, SETTING_KEY_SYSTEM_PROMPT, json_object_new_string(s));
     free((void *)s);
-    debug_return 0;
+    debug_return(0);
 }
 
 static int option_buffer_validate(copt_t *option, void *ctx) {
@@ -491,14 +491,14 @@ static int option_buffer_validate(copt_t *option, void *ctx) {
     option_ctx_t *c = ctx;
     debug_enter();
     json_object_object_add(c->settings_obj, SETTING_KEY_BUFFERED, json_object_new_boolean(true));
-    debug_return 0;
+    debug_return(0);
 }
 
 static int option_context_validate(copt_t *option, void *ctx) {
     option_ctx_t *c = ctx;
     debug_enter();
     json_object_object_add(c->settings_obj, SETTING_KEY_CONTEXT_FILENAME, json_object_new_string(option->value));
-    debug_return 0;
+    debug_return(0);
 }
 
 static int option_embedding_model_validate(copt_t *option, void *ctx) {
@@ -506,7 +506,7 @@ static int option_embedding_model_validate(copt_t *option, void *ctx) {
     debug_enter();
     /* The context isn't loaded while options are parsed; the provider's configure() saves this to the context. */
     json_object_object_add(c->settings_obj, SETTING_KEY_EMBEDDING_MODEL, json_object_new_string(option->value));
-    debug_return 0;
+    debug_return(0);
 }
 
 static int option_embeddings_validate(copt_t *option, void *ctx) {
@@ -518,7 +518,7 @@ static int option_embeddings_validate(copt_t *option, void *ctx) {
     } else {
         json_object_object_add(c->actions_obj, ACTION_KEY_GET_EMBEDDINGS, json_object_new_boolean(true));
     }
-    debug_return 0;
+    debug_return(0);
 }
 
 static int option_functions_validate(copt_t *option, void *ctx) {
@@ -526,7 +526,7 @@ static int option_functions_validate(copt_t *option, void *ctx) {
     debug_enter();
     /* The context isn't loaded yet; set_missing_fun() saves this to the context and schedules the load. */
     json_object_object_add(c->settings_obj, SETTING_KEY_FUNCTION_FILE, json_object_new_string(option->value));
-    debug_return 0;
+    debug_return(0);
 }
 
 static int option_help_validate(copt_t *option, void *ctx) {
@@ -534,7 +534,7 @@ static int option_help_validate(copt_t *option, void *ctx) {
     option_ctx_t *c = ctx;
     debug_enter();
     json_object_object_add(c->actions_obj, ACTION_KEY_HELP, json_object_new_boolean(true));
-    debug_return 0;
+    debug_return(0);
 }
 
 static int option_history_validate(copt_t *option, void *ctx) {
@@ -542,14 +542,14 @@ static int option_history_validate(copt_t *option, void *ctx) {
     option_ctx_t *c = ctx;
     debug_enter();
     json_object_object_add(c->actions_obj, ACTION_KEY_DUMP_QUERY_HISTORY, json_object_new_boolean(true));
-    debug_return 0;
+    debug_return(0);
 }
 
 static int option_host_validate(copt_t *option, void *ctx) {
     option_ctx_t *c = ctx;
     debug_enter();
     json_object_object_add(c->settings_obj, SETTING_KEY_AI_HOST, json_object_new_string(option->value));
-    debug_return 0;
+    debug_return(0);
 }
 
 static int option_list_models_validate(copt_t *option, void *ctx) {
@@ -557,7 +557,7 @@ static int option_list_models_validate(copt_t *option, void *ctx) {
     option_ctx_t *c = ctx;
     debug_enter();
     json_object_object_add(c->actions_obj, ACTION_KEY_LIST_MODELS, json_object_new_boolean(true));
-    debug_return 0;
+    debug_return(0);
 }
 
 static int option_list_providers_validate(copt_t *option, void *ctx) {
@@ -565,31 +565,31 @@ static int option_list_providers_validate(copt_t *option, void *ctx) {
     option_ctx_t *c = ctx;
     debug_enter();
     json_object_object_add(c->actions_obj, ACTION_KEY_LIST_APIS, json_object_new_boolean(true));
-    debug_return 0;
+    debug_return(0);
 }
 
 static int option_model_validate(copt_t *option, void *ctx) {
     option_ctx_t *c = ctx;
     debug_enter();
     if (strcmp(option->value, list_argument) == 0) {
-        debug_return option_list_models_validate(option, ctx);
+        debug_return(option_list_models_validate(option, ctx));
     }
     json_object_object_add(c->settings_obj, SETTING_KEY_AI_MODEL, json_object_new_string(option->value));
-    debug_return 0;
+    debug_return(0);
 }
 
 static int option_provider_validate(copt_t *option, void *ctx) {
     option_ctx_t *c = ctx;
     debug_enter();
     if (strcmp(option->value, list_argument) == 0) {
-        debug_return option_list_providers_validate(option, ctx);
+        debug_return(option_list_providers_validate(option, ctx));
     }
     if (api_name_to_id(option->value) == api_id_none) {
         fprintf(stderr, "Invalid AI provider: \"%s\". Use --list-providers to list them.\n", option->value);
-        debug_return 1;
+        debug_return(1);
     }
     json_object_object_add(c->settings_obj, SETTING_KEY_AI_PROVIDER, json_object_new_string(option->value));
-    debug_return 0;
+    debug_return(0);
 }
 
 static int option_query_validate(copt_t *option, void *ctx) {
@@ -601,7 +601,7 @@ static int option_query_validate(copt_t *option, void *ctx) {
     } else {
         json_object_object_add(c->actions_obj, ACTION_KEY_QUERY, NULL);
     }
-    debug_return 0;
+    debug_return(0);
 }
 
 static int option_reset_validate(copt_t *option, void *ctx) {
@@ -609,14 +609,14 @@ static int option_reset_validate(copt_t *option, void *ctx) {
     option_ctx_t *c = ctx;
     debug_enter();
     json_object_object_add(c->actions_obj, ACTION_KEY_RESET_CONTEXT, json_object_new_boolean(true));
-    debug_return 0;
+    debug_return(0);
 }
 
 static int option_system_validate(copt_t *option, void *ctx) {
     option_ctx_t *c = ctx;
     debug_enter();
     json_object_object_add(c->settings_obj, SETTING_KEY_SYSTEM_PROMPT, json_object_new_string(option->value));
-    debug_return 0;
+    debug_return(0);
 }
 
 static int option_tool_rounds_validate(copt_t *option, void *ctx) {
@@ -626,10 +626,10 @@ static int option_tool_rounds_validate(copt_t *option, void *ctx) {
     long n = option->value != NULL ? strtol(option->value, &end, 10) : 0;
     if (option->value == NULL || option->value[0] == '\0' || *end != '\0' || n < 1 || n > INT_MAX) {
         fprintf(stderr, "Invalid tool loop cap: \"%s\" (it must be a whole number from 1 to %d)\n", option->value != NULL ? option->value : "", INT_MAX);
-        debug_return 1;
+        debug_return(1);
     }
     json_object_object_add(c->settings_obj, SETTING_KEY_MAX_TOOL_ROUNDS, json_object_new_int((int)n));
-    debug_return 0;
+    debug_return(0);
 }
 
 static int option_update_validate(copt_t *option, void *ctx) {
@@ -637,7 +637,7 @@ static int option_update_validate(copt_t *option, void *ctx) {
     option_ctx_t *c = ctx;
     debug_enter();
     json_object_object_add(c->actions_obj, ACTION_KEY_UPDATE_CONTEXT, json_object_new_boolean(true));
-    debug_return 0;
+    debug_return(0);
 }
 
 static int option_version_validate(copt_t *option, void *ctx) {
@@ -645,5 +645,5 @@ static int option_version_validate(copt_t *option, void *ctx) {
     option_ctx_t *c = ctx;
     debug_enter();
     json_object_object_add(c->actions_obj, ACTION_KEY_VERSION, json_object_new_boolean(true));
-    debug_return 0;
+    debug_return(0);
 }

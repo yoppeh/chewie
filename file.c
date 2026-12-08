@@ -28,7 +28,7 @@ int file_append_tmp(FILE **f, const char *s) {
     *f = tmpfile();
     if (*f == NULL) {
       perror("Error creating a temporary context file");
-      debug_return 1;
+      debug_return(1);
     }
   }
   debug("appending \"%s\" to temporary context file\n", s);
@@ -36,7 +36,7 @@ int file_append_tmp(FILE **f, const char *s) {
   debug("flushing temporary context file\n");
   fflush(*f);
   debug("exiting\n");
-  debug_return 0;
+  debug_return(0);
 }
 
 int file_create_path(const char *path) {
@@ -47,7 +47,7 @@ int file_create_path(const char *path) {
   mode_t mode = 0777;
   errno = 0;
   if (dir_exists(path)) {
-    debug_return 0;
+    debug_return(0);
   }
   _path = strdup(path);
   if (_path == NULL)
@@ -65,7 +65,7 @@ int file_create_path(const char *path) {
   result = 0;
 out:
   free(_path);
-  debug_return result;
+  debug_return(result);
 }
 
 char *file_read(const char *filename) {
@@ -86,7 +86,7 @@ char *file_read(const char *filename) {
     goto err;
   }
   if (sb.st_size == 0) {
-    debug_return NULL;
+    debug_return(NULL);
   }
   c = malloc(sb.st_size + 1);
   if (c == NULL) {
@@ -100,12 +100,12 @@ char *file_read(const char *filename) {
   }
   c[sb.st_size] = 0; // Null-terminate
   close(fd);
-  debug_return c;
+  debug_return(c);
 err:
   if (fd > -1) {
     close(fd);
   }
-  debug_return NULL;
+  debug_return(NULL);
 }
 
 extern char *file_read_tmp(FILE **f) {
@@ -113,7 +113,7 @@ extern char *file_read_tmp(FILE **f) {
   if (*f != NULL) {
     if (fseek(*f, 0L, SEEK_END) == -1) {
       perror("Unable to determine size of temporary context file");
-      debug_return NULL;
+      debug_return(NULL);
     }
     long len = ftell(*f);
     rewind(*f);
@@ -124,9 +124,9 @@ extern char *file_read_tmp(FILE **f) {
     }
     fclose(*f);
     *f = NULL;
-    debug_return result;
+    debug_return(result);
   }
-  debug_return NULL;
+  debug_return(NULL);
 }
 
 void file_truncate(const char *filename) {
@@ -139,7 +139,7 @@ void file_truncate(const char *filename) {
   if ((fd = open(filename, O_WRONLY | O_CREAT | O_TRUNC, mode)) > -1) {
     close(fd);
   }
-  debug_return;
+  debug_return();
 }
 
 void file_write(const char *filename, const char *data) {
@@ -159,12 +159,12 @@ void file_write(const char *filename, const char *data) {
     goto err;
   }
   close(fd);
-  debug_return;
+  debug_return();
 err:
   if (fd > -1) {
     close(fd);
   }
-  debug_return;
+  debug_return();
 }
 
 static int dir_exists(const char *path) {
@@ -172,9 +172,9 @@ static int dir_exists(const char *path) {
   DIR *dir = opendir(path);
   if (dir) {
     closedir(dir);
-    debug_return 1;
+    debug_return(1);
   }
-  debug_return 0;
+  debug_return(0);
 }
 
 static int mk_dir(const char *path, mode_t mode) {
@@ -182,15 +182,15 @@ static int mk_dir(const char *path, mode_t mode) {
   struct stat st;
   errno = 0;
   if (mkdir(path, mode) == 0)
-    debug_return 0;
+    debug_return(0);
   if (errno != EEXIST)
-    debug_return - 1;
+    debug_return(- 1);
   if (stat(path, &st) != 0)
-    debug_return - 1;
+    debug_return(- 1);
   if (!S_ISDIR(st.st_mode)) {
     errno = ENOTDIR;
-    debug_return - 1;
+    debug_return(- 1);
   }
   errno = 0;
-  debug_return 0;
+  debug_return(0);
 }

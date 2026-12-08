@@ -45,23 +45,23 @@ api_id_t api_name_to_id(const char *name) {
             const api_interface_t *api_interface = api_interfaces[i + 1]();
             const char *s = api_interface->get_api_name();
             if (strncmp(name, s, strlen(s)) == 0) {
-                debug_return i + 1;
+                debug_return(i + 1);
             }
         }
     }
-    debug_return api_id_none;
+    debug_return(api_id_none);
 }
 
 int api_get_max_tool_rounds(json_object *options) {
     debug_enter();
     json_object *value = NULL;
     if (json_object_object_get_ex(options, SETTING_KEY_MAX_TOOL_ROUNDS, &value) && value != NULL) {
-        debug_return json_object_get_int(value);
+        debug_return(json_object_get_int(value));
     }
-    debug_return MAX_TOOL_ROUNDS_DEFAULT;
+    debug_return(MAX_TOOL_ROUNDS_DEFAULT);
 }
 
 const api_interface_t *api_get_aip_interface(api_id_t id) {
     debug_enter();
-    debug_return api_interfaces[id]();
+    debug_return(api_interfaces[id]());
 }

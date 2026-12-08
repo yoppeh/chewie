@@ -195,14 +195,14 @@ OPENAI_COMPATIBLE_INTERFACE(copilot, copilot_configure)
 static const char *get_access_token(void) {
     debug_enter();
     if (provider->get_token != NULL) {
-        debug_return provider->get_token();
+        debug_return(provider->get_token());
     }
-    debug_return getenv(provider->key_env);
+    debug_return(getenv(provider->key_env));
 }
 
 static action_t **get_actions(void) {
     debug_enter();
-    debug_return NULL;
+    debug_return(NULL);
 }
 
 static const char *get_default_host(const openai_provider_t *p) {
@@ -223,7 +223,7 @@ static const char *get_default_host(const openai_provider_t *p) {
     } else {
         host = strdup(p->default_host);
     }
-    debug_return host;
+    debug_return(host);
 }
 
 static int get_embeddings(json_object *settings) {
@@ -236,7 +236,7 @@ static int get_embeddings(json_object *settings) {
     int result = 1;
     if (provider->default_embedding_model == NULL) {
         fprintf(stderr, "Error: %s doesn't provide an embeddings API\n", provider->name);
-        debug_return 1;
+        debug_return(1);
     }
     if (openai_init()) {
         goto term;
@@ -270,7 +270,7 @@ term:
     json_object_put(query_obj);
     free(endpoint);
     openai_exit();
-    debug_return result;
+    debug_return(result);
 }
 
 static size_t get_embeddings_callback(void *contents, size_t size, size_t nmemb, void *user_data) {
@@ -282,12 +282,12 @@ static size_t get_embeddings_callback(void *contents, size_t size, size_t nmemb,
     json_object *json_obj = json_tokener_parse_ex(json, contents, len);
     jerr = json_tokener_get_error(json);
     if (jerr == json_tokener_continue) {
-        debug_return len;
+        debug_return(len);
     }
     if (jerr != json_tokener_success) {
         print_unparsed_response(contents, len);
         callback_stopped = true;
-        debug_return 0;
+        debug_return(0);
     }
     if (!json_object_is_type(json_obj, json_type_object)) {
         print_unparsed_response(contents, len);
@@ -326,7 +326,7 @@ static size_t get_embeddings_callback(void *contents, size_t size, size_t nmemb,
 term:
     json_object_put(json_obj);
     callback_stopped = result == 0;
-    debug_return result;
+    debug_return(result);
 }
 
 static char *get_endpoint(const char *host, const char *api_endpoint) {
@@ -336,10 +336,10 @@ static char *get_endpoint(const char *host, const char *api_endpoint) {
     endpoint = malloc(endpoint_size);
     if (endpoint == NULL) {
         fprintf(stderr, "Error allocating memory for API endpoint\n");
-        debug_return NULL;
+        debug_return(NULL);
     }
     snprintf(endpoint, endpoint_size, "%s%s%s", host, provider->path_prefix, api_endpoint);
-    debug_return endpoint;
+    debug_return(endpoint);
 }
 
 static void openai_exit(void) {
@@ -357,7 +357,7 @@ static void openai_exit(void) {
         curl_headers = NULL;
     }
     curl_global_cleanup();
-    debug_return;
+    debug_return();
 }
 
 static int openai_init(void) {
@@ -366,19 +366,19 @@ static int openai_init(void) {
     res = curl_global_init(CURL_GLOBAL_DEFAULT);
     if (res != CURLE_OK) {
         fprintf(stderr, "API request error: %s\n", curl_easy_strerror(res));
-        debug_return 1;
+        debug_return(1);
     }
     curl = curl_easy_init();
     if (curl == NULL) {
         fprintf(stderr, "Error initializing curl\n");
-        debug_return 1;
+        debug_return(1);
     }
     json = json_tokener_new();
     if (json == NULL) {
         fprintf(stderr, "JSON parser error: couldn't initialize JSON parser\n");
-        debug_return 1;
+        debug_return(1);
     }
-    debug_return 0;
+    debug_return(0);
 }
 
 static int print_model_list(json_object *options) {
@@ -411,7 +411,7 @@ static int print_model_list(json_object *options) {
 term:
     free(endpoint);
     openai_exit();
-    debug_return result;
+    debug_return(result);
 }
 
 static size_t print_model_list_callback(void *contents, size_t size, size_t nmemb, void *user_data) {
@@ -424,12 +424,12 @@ static size_t print_model_list_callback(void *contents, size_t size, size_t nmem
     json_object *json_obj = json_tokener_parse_ex(json, contents, len);
     jerr = json_tokener_get_error(json);
     if (jerr == json_tokener_continue) {
-        debug_return len;
+        debug_return(len);
     }
     if (jerr != json_tokener_success) {
         print_unparsed_response(contents, len);
         callback_stopped = true;
-        debug_return 0;
+        debug_return(0);
     }
     if (!json_object_is_type(json_obj, json_type_object)) {
         print_unparsed_response(contents, len);
@@ -466,7 +466,7 @@ term:
     free(model_names);
     json_object_put(json_obj);
     callback_stopped = result == 0;
-    debug_return result;
+    debug_return(result);
 }
 
 static int query(json_object *options) {
@@ -632,7 +632,7 @@ term:
     free(response);
     free(endpoint);
     openai_exit();
-    debug_return result;
+    debug_return(result);
 }
 
 /**
@@ -785,14 +785,14 @@ static json_object *query_get_history(json_object *options) {
     history_obj = json_object_new_array();
     if (history_obj == NULL) {
         fprintf(stderr, "Error creating new JSON object\n");
-        debug_return NULL;
+        debug_return(NULL);
     }
     if (json_object_object_get_ex(options, SETTING_KEY_SYSTEM_PROMPT, &system_prompt_obj) &&
         system_prompt_obj != NULL && json_object_get_string_len(system_prompt_obj) > 0) {
         new_entry = json_object_new_object();
         if (new_entry == NULL) {
             fprintf(stderr, "Error creating new JSON object\n");
-            debug_return NULL;
+            debug_return(NULL);
         }
         json_object_object_add(new_entry, "role", json_object_new_string("system"));
         json_object_object_add(new_entry, "content", json_object_get(system_prompt_obj));
@@ -800,7 +800,7 @@ static json_object *query_get_history(json_object *options) {
     }
     context_history_obj = context_get_history();
     if (context_history_obj == NULL) {
-        debug_return history_obj;
+        debug_return(history_obj);
     }
     context_history_count = json_object_array_length(context_history_obj);
     for (int i = 0; i < context_history_count; i++) {
@@ -814,7 +814,7 @@ static json_object *query_get_history(json_object *options) {
             new_entry = json_object_new_object();
             if (new_entry == NULL) {
                 fprintf(stderr, "Error creating new JSON object\n");
-                debug_return NULL;
+                debug_return(NULL);
             }
             json_object_object_add(new_entry, "role", json_object_new_string("user"));
             json_object_object_add(new_entry, "content", json_object_new_string(prompt_str));
@@ -824,14 +824,14 @@ static json_object *query_get_history(json_object *options) {
             new_entry = json_object_new_object();
             if (new_entry == NULL) {
                 fprintf(stderr, "Error creating new JSON object\n");
-                debug_return NULL;
+                debug_return(NULL);
             }
             json_object_object_add(new_entry, "role", json_object_new_string("assistant"));
             json_object_object_add(new_entry, "content", json_object_new_string(response_str));
             json_object_array_add(history_obj, new_entry);
         }
     }
-    debug_return history_obj;
+    debug_return(history_obj);
 }
 
 /**
@@ -879,12 +879,12 @@ static void setup_curl(json_object *query_obj, const char *endpoint, setup_curl_
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, callback);
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, user_data);
     }
-    debug_return;
+    debug_return();
 }
 
 static int string_compare(const void *a, const void *b) {
     debug_enter();
-    debug_return strcmp(*(char **)a, *(char **)b);
+    debug_return(strcmp(*(char **)a, *(char **)b));
 }
 
 /**
@@ -899,7 +899,7 @@ static void print_unparsed_response(const void *contents, size_t len) {
         len--;
     }
     fprintf(stderr, "Error: unexpected response from %s (HTTP status %ld): %.*s\n", provider->name, status, (int)len, s);
-    debug_return;
+    debug_return();
 }
 
 /**
@@ -931,7 +931,7 @@ static int configure_embedding_model(const openai_provider_t *p, json_object *se
         openai_obj = json_object_new_object();
         if (openai_obj == NULL) {
             fprintf(stderr, "Error creating new JSON object\n");
-            debug_return 1;
+            debug_return(1);
         }
         json_object_object_add(openai_obj, SETTING_KEY_EMBEDDING_MODEL, json_object_new_string(m));
         /* context_set() takes its own reference. */
@@ -939,7 +939,7 @@ static int configure_embedding_model(const openai_provider_t *p, json_object *se
         json_object_put(openai_obj);
     }
     debug("wrote %s to context file\n", json_object_to_json_string_ext(context_get(p->name), JSON_C_TO_STRING_PRETTY));
-    debug_return 0;
+    debug_return(0);
 }
 
 static json_object *use_tool(json_object *tool_calls) {
@@ -1003,10 +1003,10 @@ static json_object *use_tool(json_object *tool_calls) {
             goto fail;
         }
     }
-    debug_return results;
+    debug_return(results);
 fail:
     json_object_put(results);
-    debug_return NULL;
+    debug_return(NULL);
 }
 
 /** @brief Collects a response body for copilot_exchange_token(). */
@@ -1022,13 +1022,13 @@ static size_t copilot_buffer_callback(void *contents, size_t size, size_t nmemb,
     char *data = realloc(buffer->data, buffer->size + len + 1);
     if (data == NULL) {
         fprintf(stderr, "Error allocating %zu bytes of memory for response\n", buffer->size + len + 1);
-        debug_return 0;
+        debug_return(0);
     }
     memcpy(data + buffer->size, contents, len);
     buffer->data = data;
     buffer->size += len;
     buffer->data[buffer->size] = '\0';
-    debug_return len;
+    debug_return(len);
 }
 
 /**
@@ -1067,7 +1067,7 @@ static char *copilot_read_saved_token(char *source, size_t source_size) {
         }
         json_object_put(file_obj);
     }
-    debug_return token;
+    debug_return(token);
 }
 
 /**
@@ -1122,7 +1122,7 @@ term:
     if (exchange != NULL) {
         curl_easy_cleanup(exchange);
     }
-    debug_return token;
+    debug_return(token);
 }
 
 /**
@@ -1137,7 +1137,7 @@ static const char *copilot_get_token(void) {
     char source[4096] = "";
     long status = 0;
     if (token != NULL) {
-        debug_return token;
+        debug_return(token);
     }
     for (int i = 0; token_envs[i] != NULL && github_token == NULL; i++) {
         const char *s = getenv(token_envs[i]);
@@ -1151,7 +1151,7 @@ static const char *copilot_get_token(void) {
     }
     if (github_token == NULL) {
         fprintf(stderr, "Error: no GitHub token for Copilot. Set COPILOT_GITHUB_TOKEN, GH_TOKEN or GITHUB_TOKEN, or sign in to Copilot in your editor.\n");
-        debug_return NULL;
+        debug_return(NULL);
     }
     token = copilot_exchange_token(github_token, &status);
     if (token != NULL) {
@@ -1160,9 +1160,9 @@ static const char *copilot_get_token(void) {
         /* GitHub doesn't recognize the token at all, so Copilot won't either. Saved tokens go stale when an editor plugin signs in again and keeps its new token elsewhere. */
         fprintf(stderr, "Error: GitHub rejected the token from %s as bad credentials. Sign in to Copilot again, or set COPILOT_GITHUB_TOKEN to a current token.\n", source);
         free(github_token);
-        debug_return NULL;
+        debug_return(NULL);
     } else {
         token = github_token;
     }
-    debug_return token;
+    debug_return(token);
 }

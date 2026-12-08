@@ -100,7 +100,7 @@ action_result_t action_execute_all(json_object *actions, json_object *settings) 
         if (b != NULL) {
             action_t **c = action_merge(merged_actions, b);
             if (c == NULL) {
-                debug_return ACTION_ERROR;
+                debug_return(ACTION_ERROR);
             }
             if (merged_actions != action_templates) {
                 free(merged_actions);
@@ -127,7 +127,7 @@ action_result_t action_execute_all(json_object *actions, json_object *settings) 
             }
         } 
     }
-    debug_return result;
+    debug_return(result);
 }
 
 static action_result_t dump_query_history(json_object *actions, json_object *settings_obj) {
@@ -135,7 +135,7 @@ static action_result_t dump_query_history(json_object *actions, json_object *set
     (void)settings_obj;
     debug_enter();
     context_dump_history();
-    debug_return ACTION_END;
+    debug_return(ACTION_END);
 }
 
 static action_result_t get_embeddings(json_object *settings, json_object *data) {
@@ -151,9 +151,9 @@ static action_result_t get_embeddings(json_object *settings, json_object *data) 
         }
     }
     if (api_interface->get_embeddings(settings)) {
-        debug_return ACTION_ERROR;
+        debug_return(ACTION_ERROR);
     }
-    debug_return ACTION_END;
+    debug_return(ACTION_END);
 }
 
 static action_result_t list_apis(json_object *settings, json_object *data) {
@@ -166,7 +166,7 @@ static action_result_t list_apis(json_object *settings, json_object *data) {
         const char *s = api_interface->get_api_name();
         printf("    %s\n", s);
     }
-    debug_return ACTION_END;
+    debug_return(ACTION_END);
 }
 
 static action_result_t list_models(json_object *settings, json_object *data) {
@@ -174,9 +174,9 @@ static action_result_t list_models(json_object *settings, json_object *data) {
     debug_enter();
     debug("data = %s\n", json_object_to_json_string_ext(data, JSON_C_TO_STRING_PRETTY));
     if (api_interface->print_model_list(settings)) {
-        debug_return ACTION_ERROR;
+        debug_return(ACTION_ERROR);
     }
-    debug_return ACTION_END;
+    debug_return(ACTION_END);
 }
 
 static action_result_t query(json_object *settings, json_object *data) {
@@ -194,9 +194,9 @@ static action_result_t query(json_object *settings, json_object *data) {
         }
     }
     if (api_interface->query(settings)) {
-        debug_return ACTION_ERROR;
+        debug_return(ACTION_ERROR);
     }
-    debug_return ACTION_END;
+    debug_return(ACTION_END);
 }
 
 static action_result_t load_function_file(json_object *settings, json_object *data) {
@@ -205,11 +205,11 @@ static action_result_t load_function_file(json_object *settings, json_object *da
     if (fn != NULL) {
         debug("lua filename is %s\n", fn);
         if (function_load(fn, settings)) {
-            debug_return ACTION_ERROR;
+            debug_return(ACTION_ERROR);
         }
-        debug_return ACTION_CONTINUE;
+        debug_return(ACTION_CONTINUE);
     }
-    debug_return ACTION_ERROR;
+    debug_return(ACTION_ERROR);
 }
 
 static action_result_t show_help(json_object *settings, json_object *data) {
@@ -217,7 +217,7 @@ static action_result_t show_help(json_object *settings, json_object *data) {
     debug_enter();
     (void)data;
     configure_show_help();
-    debug_return ACTION_END;
+    debug_return(ACTION_END);
 }
 
 static action_result_t show_version(json_object *settings, json_object *data) {
@@ -225,7 +225,7 @@ static action_result_t show_version(json_object *settings, json_object *data) {
     (void)data;
     debug_enter();
     printf("%s v. %i.%i.%i\n", program_name, VERSION_MAJOR, VERSION_MINOR, VERSION_REV);
-    debug_return ACTION_END;
+    debug_return(ACTION_END);
 }
 
 static action_result_t reset_context(json_object *settings, json_object *options) {
@@ -239,10 +239,10 @@ static action_result_t reset_context(json_object *settings, json_object *options
         const char *fn = json_object_get_string(context_fn);
         if (fn != NULL) {
             file_truncate(fn);
-            debug_return ACTION_CONTINUE;
+            debug_return(ACTION_CONTINUE);
         }
     }
-    debug_return ACTION_ERROR;
+    debug_return(ACTION_ERROR);
 }
 
 static action_result_t update_context(json_object *settings, json_object *data) {
@@ -251,7 +251,7 @@ static action_result_t update_context(json_object *settings, json_object *data) 
     debug_enter();
     context_update();
     debug("settings = %s\n", json_object_to_json_string_ext(settings, JSON_C_TO_STRING_PRETTY));
-    debug_return ACTION_END;
+    debug_return(ACTION_END);
 }
 
 static action_t **action_merge(action_t **actions1, action_t **actions2) {
@@ -271,7 +271,7 @@ static action_t **action_merge(action_t **actions1, action_t **actions2) {
     int n = n1 + n2 + 1;
     action_t **actions = malloc(n * sizeof(action_t *));
     if (actions == NULL) {
-        debug_return NULL;
+        debug_return(NULL);
     }
     if (actions1 != NULL) {
         memcpy(actions, actions1, n1 * sizeof(action_t *));
@@ -280,5 +280,5 @@ static action_t **action_merge(action_t **actions1, action_t **actions2) {
         memcpy(actions + n1, actions2, n2 * sizeof(action_t *));
     }
     actions[n - 1] = NULL;
-    debug_return actions;    
+    debug_return(actions);
 }

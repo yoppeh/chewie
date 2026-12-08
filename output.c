@@ -27,27 +27,27 @@ void output_init(output_t *o, json_object *options) {
     json_object *buffered = NULL;
     memset(o, 0, sizeof(*o));
     o->buffered = json_object_object_get_ex(options, SETTING_KEY_BUFFERED, &buffered) && json_object_get_boolean(buffered);
-    debug_return;
+    debug_return();
 }
 
 int output_text(output_t *o, const char *s) {
     debug_enter();
     if (s == NULL || s[0] == '\0') {
-        debug_return 0;
+        debug_return(0);
     }
     if (o->new_turn) {
         o->new_turn = false;
         if (o->last != '\0' && o->last != '\n' && emit(o, "\n")) {
-            debug_return 1;
+            debug_return(1);
         }
     }
-    debug_return emit(o, s);
+    debug_return(emit(o, s));
 }
 
 void output_next_turn(output_t *o) {
     debug_enter();
     o->new_turn = true;
-    debug_return;
+    debug_return();
 }
 
 char *output_finish(output_t *o) {
@@ -55,7 +55,7 @@ char *output_finish(output_t *o) {
     char *text = o->tmp != NULL ? file_read_tmp(&o->tmp) : strdup("");
     if (text == NULL) {
         fprintf(stderr, "Error reading the response from its temporary file\n");
-        debug_return NULL;
+        debug_return(NULL);
     }
     if (o->buffered) {
         fputs(text, stdout);
@@ -63,7 +63,7 @@ char *output_finish(output_t *o) {
     fputs("\n", stdout);
     fflush(stdout);
     line_open = false;
-    debug_return text;
+    debug_return(text);
 }
 
 void output_end_line(void) {
@@ -73,7 +73,7 @@ void output_end_line(void) {
         fflush(stdout);
         line_open = false;
     }
-    debug_return;
+    debug_return();
 }
 
 void output_free(output_t *o) {
@@ -82,7 +82,7 @@ void output_free(output_t *o) {
         fclose(o->tmp);
         o->tmp = NULL;
     }
-    debug_return;
+    debug_return();
 }
 
 static int emit(output_t *o, const char *s) {
