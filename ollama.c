@@ -51,7 +51,6 @@ static int get_embeddings(json_object *options);
 static size_t get_embeddings_callback(char *ptr, size_t size, size_t nmemb, void *userdata);
 static void ollama_exit(void);
 static int ollama_init(void);
-static size_t print_curl_data(char *data, size_t len);
 static int print_model_list(json_object *options);
 static int query(json_object *json_obj);
 static size_t query_callback(char *ptr, size_t size, size_t nmemb, void *user_data);
@@ -131,6 +130,7 @@ static char *get_endpoint(const char *host, const char *api_endpoint) {
 }
 
 static size_t list_models_callback(char *ptr, size_t size, size_t nmemb, void *userdata) {
+    (void)userdata;
     debug_enter();
     size_t len = size * nmemb;
     size_t result = 0;
@@ -220,21 +220,6 @@ static int ollama_init(void) {
     debug_return 0;
 }
 
-static size_t print_curl_data(char *data, size_t len) {
-    debug_enter();
-    char *s = malloc(len + 1);
-    if (s == NULL) {
-        fprintf(stderr, "Error allocating buffer for input\n");
-        debug_return 0;
-    }
-    memcpy(s, data, len);
-    s[len] = 0;
-    fprintf(stdout, "%s", s);
-    fflush(stdout);
-    free(s);
-    debug_return len;
-}
-
 static int print_model_list(json_object *options) {
     debug_enter();
     CURLcode res;
@@ -271,7 +256,6 @@ static int query(json_object *options) {
     debug_enter();
     CURLcode res;
     char *endpoint = NULL;
-    char *response = NULL;
     json_object *ollama_obj = NULL;
     json_object *embeddings_obj = NULL;
     json_object *field_obj = NULL;
@@ -424,6 +408,7 @@ static int handle_query_object(json_object *json_obj) {
 }
 
 static size_t query_callback(char *ptr, size_t size, size_t nmemb, void *userdata) {
+    (void)userdata;
     debug_enter();
     size_t len = size * nmemb;
     size_t offset = 0;
@@ -506,6 +491,7 @@ term:
 }
 
 static size_t get_embeddings_callback(char *ptr, size_t size, size_t nmemb, void *userdata) {
+    (void)userdata;
     debug_enter();
     size_t len = size * nmemb;
     size_t result = 0;

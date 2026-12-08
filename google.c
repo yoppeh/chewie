@@ -301,6 +301,7 @@ static json_object *new_text_content(const char *role, const char *text) {
 }
 
 static int option_emd_validate(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)actions_obj;
     debug_enter();
     /* The provider may not be known yet (it can come later on the command line or from the context), so only reject a provider that is explicitly something else. */
     json_object *api_object = NULL;
@@ -606,6 +607,8 @@ static json_object *query_get_history(void) {
 }
 
 static int set_missing_emd(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)option;
+    (void)actions_obj;
     debug_enter();
     json_object *value = NULL;
     json_object *google_obj = context_get(ai_provider);

@@ -145,8 +145,6 @@ void file_truncate(const char *filename) {
 void file_write(const char *filename, const char *data) {
   debug_enter();
   mode_t mode = 0;
-  char *c = NULL;
-  struct stat sb;
   int fd = -1;
   mode |= S_IRUSR | S_IWUSR;
   mode |= S_IRGRP | S_IWGRP;

@@ -224,6 +224,8 @@ int configure(json_object *actions_obj, json_object *settings_obj, int ac, char 
 }
 
 static int set_missing_aih(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)option;
+    (void)actions_obj;
     debug_enter();
     json_object *value;
     if (json_object_object_get_ex(settings_obj, SETTING_KEY_AI_HOST, &value)) {
@@ -270,6 +272,8 @@ static int set_missing_aih(option_t *option, json_object *actions_obj, json_obje
 }
 
 static int set_missing_aip(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)option;
+    (void)actions_obj;
     debug_enter();
     json_object *value;
     if (json_object_object_get_ex(settings_obj, SETTING_KEY_AI_PROVIDER, &value)) {
@@ -303,6 +307,8 @@ static int set_missing_aip(option_t *option, json_object *actions_obj, json_obje
 }
 
 static int set_missing_ctx(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)option;
+    (void)actions_obj;
     debug_enter();
     char *context_fn = NULL;
     json_object *value;
@@ -361,6 +367,7 @@ term:
 }
 
 static int set_missing_fun(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)option;
     debug_enter();
     json_object *value = NULL;
     /* fun= on the command line wins over the file saved in the context. This runs after the context is loaded, so it's also where fun= gets saved. */
@@ -382,6 +389,8 @@ static int set_missing_fun(option_t *option, json_object *actions_obj, json_obje
 }
 
 static int set_missing_mdl(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)option;
+    (void)actions_obj;
     debug_enter();
     json_object *value;
     const api_interface_t *api_interface = NULL;
@@ -420,6 +429,7 @@ static int set_missing_mdl(option_t *option, json_object *actions_obj, json_obje
 }
 
 static int set_missing_qry(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)option;
     debug_enter();
     json_object *value;
     if (json_object_object_get_ex(settings_obj, SETTING_KEY_PROMPT, &value)) {
@@ -439,6 +449,8 @@ static int set_missing_qry(option_t *option, json_object *actions_obj, json_obje
 }
 
 static int set_missing_sys(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)option;
+    (void)actions_obj;
     debug_enter();
     json_object *value;
     if (json_object_object_get_ex(settings_obj, SETTING_KEY_SYSTEM_PROMPT, &value)) {
@@ -455,6 +467,7 @@ static int set_missing_sys(option_t *option, json_object *actions_obj, json_obje
 }
 
 static int option_aih_validate(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)actions_obj;
     debug_enter();
     json_object_object_add(settings_obj, SETTING_KEY_AI_HOST, json_object_new_string(option->value));
     debug_return 0;
@@ -478,12 +491,15 @@ static int option_aip_validate(option_t *option, json_object *actions_obj, json_
 }
 
 static int option_buf_validate(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)option;
+    (void)actions_obj;
     debug_enter();
     json_object_object_add(settings_obj, SETTING_KEY_BUFFERED, json_object_new_boolean(true));
     debug_return 0;
 }
 
 static int option_ctx_validate(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)actions_obj;
     debug_enter();
     json_object_object_add(settings_obj, SETTING_KEY_CONTEXT_FILENAME, json_object_new_string(option->value));
     debug_return 0;
@@ -501,6 +517,7 @@ static int option_emb_validate(option_t *option, json_object *actions_obj, json_
 }
 
 static int option_fun_validate(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)actions_obj;
     debug_enter();
     /* The context isn't loaded yet; set_missing_fun() saves this to the context and schedules the load. */
     json_object_object_add(settings_obj, SETTING_KEY_FUNCTION_FILE, json_object_new_string(option->value));
@@ -508,6 +525,8 @@ static int option_fun_validate(option_t *option, json_object *actions_obj, json_
 }
 
 static int option_his_validate(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)option;
+    (void)settings_obj;
     debug_enter();
     json_object_object_add(actions_obj, ACTION_KEY_DUMP_QUERY_HISTORY, json_object_new_boolean(true));
     debug_return 0;
@@ -536,30 +555,39 @@ static int option_qry_validate(option_t *option, json_object *actions_obj, json_
 }
 
 static int option_sys_validate(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)actions_obj;
     debug_enter();
     json_object_object_add(settings_obj, SETTING_KEY_SYSTEM_PROMPT, json_object_new_string(option->value));
     debug_return 0;
 }
 
 static int option_h_validate(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)option;
+    (void)settings_obj;
     debug_enter();
     json_object_object_add(actions_obj, ACTION_KEY_HELP, json_object_new_int64((int64_t)options));
     debug_return 0;
 }
 
 static int option_r_validate(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)option;
+    (void)settings_obj;
     debug_enter();
     json_object_object_add(actions_obj, ACTION_KEY_RESET_CONTEXT, json_object_new_boolean(true));
     debug_return 0;
 }
 
 static int option_u_validate(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)option;
+    (void)settings_obj;
     debug_enter();
     json_object_object_add(actions_obj, ACTION_KEY_UPDATE_CONTEXT, json_object_new_boolean(true));
     debug_return 0;
 }
 
 static int option_v_validate(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)option;
+    (void)settings_obj;
     debug_enter();
     json_object_object_add(actions_obj, ACTION_KEY_VERSION, json_object_new_boolean(true));
     debug_return 0;

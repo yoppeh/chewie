@@ -40,7 +40,7 @@ CC = gcc
 endif
 # "override" so these are still applied when CFLAGS/LDFLAGS are given on the
 # make command line (otherwise e.g. debug=1 would silently lose -DDEBUG).
-override CFLAGS += -I/usr/include
+override CFLAGS += -Wall -Wextra -I/usr/include
 override LDFLAGS += -L/usr/lib
 BREW_PREFIX := $(shell brew --prefix 2>/dev/null)
 ifneq ($(BREW_PREFIX),)

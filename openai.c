@@ -254,6 +254,7 @@ term:
 }
 
 static size_t get_embeddings_callback(void *contents, size_t size, size_t nmemb, void *user_data) {
+    (void)user_data;
     debug_enter();
     size_t len = size * nmemb;
     size_t result = 0;
@@ -392,6 +393,7 @@ term:
 }
 
 static size_t print_model_list_callback(void *contents, size_t size, size_t nmemb, void *user_data) {
+    (void)user_data;
     debug_enter();
     size_t len = size * nmemb;
     size_t result = 0;
@@ -768,6 +770,7 @@ static int string_compare(const void *a, const void *b) {
 }
 
 static int option_emd_validate(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)actions_obj;
     debug_enter();
     /* The provider may not be known yet (it can come later on the command line or from the context), so only reject a provider that is explicitly something else. */
     json_object *api_object = NULL;
@@ -781,6 +784,7 @@ static int option_emd_validate(option_t *option, json_object *actions_obj, json_
 }
 
 static int set_missing_emd(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)actions_obj;
     debug_enter();
     json_object *value = NULL;
     /* The option is named after its provider, and the provider's settings are saved in the context under that name. */

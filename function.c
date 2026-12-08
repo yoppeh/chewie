@@ -22,17 +22,11 @@
 #include "setting.h"
 
 static void function_exit(void);
-static json_object *parse_enum(void);
-static json_object *parse_functions(void);
-static json_object *parse_parameters(void);
 
 int function_init(void) {
   debug_enter();
-  int result = 1;
   atexit(function_exit);
-  result = 0;
-term:
-  debug_return result;
+  debug_return 0;
 }
 
 char *function_invoke(const char *name, json_object *args) {
@@ -41,7 +35,6 @@ char *function_invoke(const char *name, json_object *args) {
   debug_enter();
   char *result = NULL;
   debug("Function result: %s\n", result);
-term:
   debug_return result;
 }
 
