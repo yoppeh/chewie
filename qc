@@ -13,6 +13,26 @@ openai)
     QC_MODEL="gpt-3.5-turbo"
     CHEWIE_AIP=(aip=openai)
     ;;
+anthropic)
+    QC_MODEL="claude-haiku-5-5"
+    CHEWIE_AIP=(aip=anthropic)
+    ;;
+google)
+    QC_MODEL="gemini-3.5-flash"
+    CHEWIE_AIP=(aip=google)
+    ;;
+xai)
+    QC_MODEL="grok-4.6"
+    CHEWIE_AIP=(aip=xai)
+    ;;
+deepseek)
+    QC_MODEL="deepseek-v4-flash"
+    CHEWIE_AIP=(aip=deepseek)
+    ;;
+openrouter)
+    QC_MODEL="openrouter/auto"
+    CHEWIE_AIP=(aip=openrouter)
+    ;;
 groq)
     QC_MODEL="llama3-8b-8192"
     CHEWIE_AIP=(aip=openai aih=https://api.groq.com/openai)

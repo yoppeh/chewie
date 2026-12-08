@@ -11,7 +11,9 @@
 
 #include "api.h"
 
+#include "anthropic.h"
 #include "chewie.h"
+#include "google.h"
 #include "ollama.h"
 #include "openai.h"
 
@@ -23,7 +25,12 @@
 const get_api_interface_func_t api_interfaces[] = {
     NULL,
     ollama_get_aip_interface,
-    openai_get_aip_interface
+    openai_get_aip_interface,
+    anthropic_get_aip_interface,
+    google_get_aip_interface,
+    xai_get_aip_interface,
+    deepseek_get_aip_interface,
+    openrouter_get_aip_interface
 };
 api_interface_t *api_interface;
 

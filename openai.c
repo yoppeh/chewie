@@ -1,7 +1,7 @@
 /**
  * @file openai.c
  * @author Warren Mann (warren@nonvol.io)
- * @brief Interface to OpenAI API.
+ * @brief Interface to OpenAI API and the providers that use the same API: x.ai, DeepSeek and OpenRouter.
  * @version 0.1.0
  * @date 2024-04-27
  * @copyright Copyright (c) 2024
@@ -28,14 +28,67 @@
 
 typedef size_t (*setup_curl_callback_t)(void *, size_t, size_t, void *);
 
-static const char default_host[] = "https://api.openai.com";
 static const char api_query_endpoint[] = "/v1/chat/completions";
 static const char api_get_embeddings_endpoint[] = "/v1/embeddings";
 static const char api_listmodels_endpoint[] = "/v1/models";
-static const char default_model[] = "gpt-3.5-turbo";
 static const char auth_prefix[] = "Authorization: Bearer ";
-static const char default_embedding_model[] = "text-embedding-ada-002";
-static const char ai_provider[] = "openai";
+
+/** @brief What differs between the providers that use OpenAI's API. */
+typedef struct openai_provider_t {
+    const char *name;                       // Provider name, as given with aip=.
+    const char *default_host;               // Host when neither aih= nor host_env is given; the API paths (/v1/...) are appended to it.
+    const char *host_env;                   // Environment variable that overrides default_host.
+    const char *key_env;                    // Environment variable holding the API key.
+    const char *default_model;              // Model when none is given.
+    const char *default_embedding_model;    // Embedding model when none is given, NULL if the provider has no embeddings API.
+} openai_provider_t;
+
+static const openai_provider_t openai_provider = {
+    .name = "openai",
+    .default_host = "https://api.openai.com",
+    .host_env = "OPENAI_HOST",
+    .key_env = "OPENAI_API_KEY",
+    .default_model = "gpt-3.5-turbo",
+    .default_embedding_model = "text-embedding-ada-002"
+};
+
+static const openai_provider_t xai_provider = {
+    .name = "xai",
+    .default_host = "https://api.x.ai",
+    .host_env = "XAI_HOST",
+    .key_env = "XAI_API_KEY",
+    .default_model = "grok-4.6",
+    .default_embedding_model = NULL
+};
+
+static const openai_provider_t deepseek_provider = {
+    .name = "deepseek",
+    .default_host = "https://api.deepseek.com",
+    .host_env = "DEEPSEEK_HOST",
+    .key_env = "DEEPSEEK_API_KEY",
+    .default_model = "deepseek-v4-flash",
+    .default_embedding_model = NULL
+};
+
+static const openai_provider_t openrouter_provider = {
+    .name = "openrouter",
+    .default_host = "https://openrouter.ai/api",
+    .host_env = "OPENROUTER_HOST",
+    .key_env = "OPENROUTER_API_KEY",
+    .default_model = "openrouter/auto",
+    .default_embedding_model = "openai/text-embedding-3-small"
+};
+
+static const openai_provider_t *all_providers[] = {
+    &openai_provider,
+    &xai_provider,
+    &deepseek_provider,
+    &openrouter_provider,
+    NULL
+};
+
+/** @brief The provider whose query, model list or embeddings request is running. */
+static const openai_provider_t *provider = &openai_provider;
 
 static CURL *curl = NULL;
 
@@ -45,12 +98,10 @@ static FILE *tmp_response = NULL;
 static int64_t timestamp = 0;
 static json_object *messages_obj = NULL;
 
+static const openai_provider_t *find_provider(const char *name);
 static const char *get_access_token(void);
-static const char *get_api_name(void);
-static const char *get_default_host(void);
-static const char *get_default_model(void);
+static const char *get_default_host(const openai_provider_t *p);
 static action_t **get_actions(void);
-static option_t **get_options(void);
 static int get_embeddings(json_object *settings);
 static size_t get_embeddings_callback(void *contents, size_t size, size_t nmemb, void *user_data);
 static char *get_endpoint(const char *host, const char *endpoint);
@@ -67,45 +118,67 @@ static int option_emd_validate(option_t *option, json_object *actions_obj, json_
 static int set_missing_emd(option_t *option, json_object *actions_obj, json_object *settings_obj);
 static json_object *use_tool(json_object *tool_calls);
 
-static api_interface_t openai_api_interface = {
-    .get_actions = get_actions,
-    .get_options = get_options,
-    .get_default_host = get_default_host,
-    .get_default_model = get_default_model,
-    .get_embeddings = get_embeddings,
-    .get_api_name = get_api_name,
-    .print_model_list = print_model_list,
-    .query = query
-};
+/**
+ * @brief Option that sets the embedding model, for a provider with an embeddings API. It shows up as <provider>.emd.
+ */
+#define OPENAI_EMD_OPTION(id) \
+    static option_t id##_option_emd = { \
+        .name = "emd", \
+        .description = "Set the language model for embeddings.", \
+        .arg_type = option_arg_required, \
+        .value = NULL, \
+        .validate = option_emd_validate, \
+        .set_missing = set_missing_emd, \
+        .api = #id \
+    }; \
+    static option_t *id##_options[] = { &id##_option_emd, NULL };
 
-static option_t option_emd = {
-    .name = "emd",
-    .description = "Set the language model for embeddings.",
-    .arg_type = option_arg_required,
-    .value = NULL,
-    .validate = option_emd_validate,
-    .set_missing = set_missing_emd,
-    .api = ai_provider
-};
+/**
+ * @brief Define the API interface for a provider. The interface functions take no provider argument, so each provider gets small wrappers that select it before calling the shared code.
+ * @param id The provider's name, which is also the prefix of its id##_provider description.
+ * @param options The provider's option list, or NULL.
+ */
+#define OPENAI_COMPATIBLE_INTERFACE(id, options) \
+    static const char *id##_get_api_name(void) { return id##_provider.name; } \
+    static const char *id##_get_default_host(void) { return get_default_host(&id##_provider); } \
+    static const char *id##_get_default_model(void) { return strdup(id##_provider.default_model); } \
+    static option_t **id##_get_options(void) { return options; } \
+    static int id##_get_embeddings(json_object *settings) { provider = &id##_provider; return get_embeddings(settings); } \
+    static int id##_print_model_list(json_object *settings) { provider = &id##_provider; return print_model_list(settings); } \
+    static int id##_query(json_object *settings) { provider = &id##_provider; return query(settings); } \
+    static api_interface_t id##_api_interface = { \
+        .get_actions = get_actions, \
+        .get_options = id##_get_options, \
+        .get_default_host = id##_get_default_host, \
+        .get_default_model = id##_get_default_model, \
+        .get_embeddings = id##_get_embeddings, \
+        .get_api_name = id##_get_api_name, \
+        .print_model_list = id##_print_model_list, \
+        .query = id##_query \
+    }; \
+    const api_interface_t *id##_get_aip_interface(void) { return &id##_api_interface; }
 
-static option_t *options[] = {
-    &option_emd,
-    NULL
-};
+OPENAI_EMD_OPTION(openai)
+OPENAI_EMD_OPTION(openrouter)
 
-const char *get_access_token(void) {
+OPENAI_COMPATIBLE_INTERFACE(openai, openai_options)
+OPENAI_COMPATIBLE_INTERFACE(xai, NULL)
+OPENAI_COMPATIBLE_INTERFACE(deepseek, NULL)
+OPENAI_COMPATIBLE_INTERFACE(openrouter, openrouter_options)
+
+static const openai_provider_t *find_provider(const char *name) {
     debug_enter();
-    debug_return getenv("OPENAI_API_KEY");
+    for (int i = 0; all_providers[i] != NULL; i++) {
+        if (strcmp(all_providers[i]->name, name) == 0) {
+            debug_return all_providers[i];
+        }
+    }
+    debug_return NULL;
 }
 
-const api_interface_t *openai_get_aip_interface(void) {
+static const char *get_access_token(void) {
     debug_enter();
-    debug_return &openai_api_interface;
-}
-
-static const char *get_api_name(void) {
-    debug_enter();
-    debug_return ai_provider;
+    debug_return getenv(provider->key_env);
 }
 
 static action_t **get_actions(void) {
@@ -113,15 +186,10 @@ static action_t **get_actions(void) {
     debug_return NULL;
 }
 
-static option_t **get_options(void) {
-    debug_enter();
-    debug_return options;
-}
-
-static const char *get_default_host(void) {
+static const char *get_default_host(const openai_provider_t *p) {
     debug_enter();
     char *host = NULL;
-    const char *s = getenv("OPENAI_HOST");
+    const char *s = getenv(p->host_env);
     if (s != NULL) {
         if (strncmp(s, "http://", sizeof("http://") - 1) != 0 && strncmp(s, "https://", sizeof("https://") - 1) != 0) {
             int l = strlen(s) + sizeof("https://");
@@ -134,14 +202,9 @@ static const char *get_default_host(void) {
             host = strdup(s);
         }
     } else {
-        host = strdup(default_host);
+        host = strdup(p->default_host);
     }
     debug_return host;
-}
-
-static const char *get_default_model(void) {
-    debug_enter();
-    debug_return strdup(default_model);
 }
 
 static int get_embeddings(json_object *settings) {
@@ -150,8 +213,12 @@ static int get_embeddings(json_object *settings) {
     json_object *query_obj = NULL;
     json_object *json_obj = NULL;
     char *endpoint = NULL;
-    const char *host = default_host;
+    const char *host = provider->default_host;
     int result = 1;
+    if (provider->default_embedding_model == NULL) {
+        fprintf(stderr, "Error: %s doesn't provide an embeddings API\n", provider->name);
+        debug_return 1;
+    }
     if (openai_init()) {
         goto term;
     }
@@ -169,7 +236,7 @@ static int get_embeddings(json_object *settings) {
     json_object_object_add(query_obj, "input", json_object_get(json_object_object_get(settings, SETTING_KEY_PROMPT)));
     json_object_object_add(query_obj, "model", json_object_get(json_object_object_get(settings, SETTING_KEY_EMBEDDING_MODEL)));
     setup_curl(query_obj, endpoint, get_embeddings_callback, NULL);
-    debug("openai get_embeddings: %s\n", json_object_to_json_string_ext(query_obj, JSON_C_TO_STRING_PLAIN));
+    debug("%s get_embeddings: %s\n", provider->name, json_object_to_json_string_ext(query_obj, JSON_C_TO_STRING_PLAIN));
     res = curl_easy_perform(curl);
     if (res != CURLE_OK) {
         if (res != CURLE_WRITE_ERROR) {
@@ -296,7 +363,7 @@ static int print_model_list(json_object *options) {
     debug_enter();
     CURLcode res;
     json_object *field_obj = NULL;
-    const char *host = default_host;
+    const char *host = provider->default_host;
     char *endpoint = NULL;
     int result = 1;
     if (openai_init()) {
@@ -390,8 +457,8 @@ static int query(json_object *options) {
     char *response = NULL;
     const char *prompt_str = NULL;
     char *endpoint = NULL;
-    const char *host = default_host;
-    const char *model = default_model;
+    const char *host = provider->default_host;
+    const char *model = provider->default_model;
     int result = 1;
     if (openai_init()) {
         goto term;
@@ -664,7 +731,7 @@ static void setup_curl(json_object *query_obj, const char *endpoint, setup_curl_
     debug_enter();
     const char *token = get_access_token();
     if (token == NULL) {
-        fprintf(stderr, "Error getting access token\n");
+        fprintf(stderr, "Error: %s is not set\n", provider->key_env);
         exit(1);
     }
     size_t auth_header_size = sizeof(auth_prefix) + strlen(token);
@@ -704,8 +771,8 @@ static int option_emd_validate(option_t *option, json_object *actions_obj, json_
     debug_enter();
     /* The provider may not be known yet (it can come later on the command line or from the context), so only reject a provider that is explicitly something else. */
     json_object *api_object = NULL;
-    if (json_object_object_get_ex(settings_obj, SETTING_KEY_AI_PROVIDER, &api_object) && api_object != NULL && strcmp(json_object_get_string(api_object), ai_provider) != 0) {
-        fprintf(stderr, "Error: AI provider is not %s\n", ai_provider);
+    if (json_object_object_get_ex(settings_obj, SETTING_KEY_AI_PROVIDER, &api_object) && api_object != NULL && strcmp(json_object_get_string(api_object), option->api) != 0) {
+        fprintf(stderr, "Error: AI provider is not %s\n", option->api);
         debug_return 1;
     }
     /* The context isn't loaded while options are parsed; set_missing_emd() saves this to the context. */
@@ -716,17 +783,23 @@ static int option_emd_validate(option_t *option, json_object *actions_obj, json_
 static int set_missing_emd(option_t *option, json_object *actions_obj, json_object *settings_obj) {
     debug_enter();
     json_object *value = NULL;
-    json_object *openai_obj = context_get(ai_provider);
+    /* The option is named after its provider, and the provider's settings are saved in the context under that name. */
+    const openai_provider_t *p = find_provider(option->api);
+    json_object *openai_obj = context_get(option->api);
     const char *m = NULL;
+    if (p == NULL) {
+        fprintf(stderr, "Error: unknown AI provider %s\n", option->api);
+        debug_return 1;
+    }
     if (json_object_object_get_ex(settings_obj, SETTING_KEY_EMBEDDING_MODEL, &value) && value != NULL) {
         m = json_object_get_string(value);
-        debug("openai embedding model is set to %s\n", m);
+        debug("%s embedding model is set to %s\n", p->name, m);
     } else {
         if (openai_obj != NULL && json_object_object_get_ex(openai_obj, SETTING_KEY_EMBEDDING_MODEL, &value) && value != NULL) {
             m = json_object_get_string(value);
         }
         if (m == NULL) {
-            m = default_embedding_model;
+            m = p->default_embedding_model;
         }
         debug("model in context file is %s\n", m);
         json_object_object_add(settings_obj, SETTING_KEY_EMBEDDING_MODEL, json_object_new_string(m));
@@ -742,10 +815,10 @@ static int set_missing_emd(option_t *option, json_object *actions_obj, json_obje
         }
         json_object_object_add(openai_obj, SETTING_KEY_EMBEDDING_MODEL, json_object_new_string(m));
         /* context_set() takes its own reference. */
-        context_set(ai_provider, openai_obj);
+        context_set(option->api, openai_obj);
         json_object_put(openai_obj);
     }
-    debug("wrote %s to context file\n", json_object_to_json_string_ext(context_get(ai_provider), JSON_C_TO_STRING_PRETTY));
+    debug("wrote %s to context file\n", json_object_to_json_string_ext(context_get(option->api), JSON_C_TO_STRING_PRETTY));
     debug_return 0;
 }
 

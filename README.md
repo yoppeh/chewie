@@ -10,12 +10,18 @@ different context files in each call. chewie also has a command line option
 `his` to reprint the entire conversation history. Context files can be reset to
 a fresh start using the `r` option.
 
-Currently, [`ollama`](https://ollama.ai/) and
-[`openai`](https://platform.openai.com/docs/overview) are supported as the AI
+Currently, [`ollama`](https://ollama.ai/),
+[`openai`](https://platform.openai.com/docs/overview),
+[`anthropic`](https://docs.anthropic.com/),
+[`google`](https://ai.google.dev/gemini-api/docs) (Gemini),
+[`xai`](https://docs.x.ai/) (Grok), [`deepseek`](https://api-docs.deepseek.com/)
+and [`openrouter`](https://openrouter.ai/docs) are supported as the AI
 provider. In the case of [`Ollama`](https://ollama.ai/), that API supports
 submitting the vectorized context along with the query. With
 [`OpenAI`](https://platform.openai.com/docs/overview), the chat history is sent
-back to the server with every query. Many (most?) AI providers use OpenAI's API
+back to the server with every query, and the same is true of all the other
+providers. `xai`, `deepseek` and `openrouter` use OpenAI's API, so they share
+the `openai` implementation with their own hosts, keys and default models. Many (most?) AI providers use OpenAI's API
 and the `openai` provider can be be used with those providers, with a manually
 supplied AI host and model.
 
@@ -66,7 +72,13 @@ given on the command line and `CHEWIE_AI_HOST` is not set in the environment,
 then the `OLLAMA_HOST` environment variable will be used, if present. If not,
 then `http://localhost:11434`. For
 [`openai`](https://platform.openai.com/docs/), the `OPENAI_HOST` environment
-will be used, or `https://api.openai.com`.
+will be used, or `https://api.openai.com`. For `anthropic`, the
+`ANTHROPIC_HOST` environment variable will be used, or
+`https://api.anthropic.com`. For `google`, the `GOOGLE_HOST` environment
+variable will be used, or `https://generativelanguage.googleapis.com`. For
+`xai`, `deepseek` and `openrouter`, the `XAI_HOST`, `DEEPSEEK_HOST` and
+`OPENROUTER_HOST` environment variables will be used, or `https://api.x.ai`,
+`https://api.deepseek.com` and `https://openrouter.ai/api`.
 
 Some other OpenAI compatible settings For `aih`:
 
@@ -76,8 +88,8 @@ Some other OpenAI compatible settings For `aih`:
 
 Specifies the AI provider, this is the backend AI API to use. This can also be
 set with the environment variable `CHEWIE_AI_PROVIDER`. Current valid values
-for "provider" are: `ollama` and `openai`. Use ? to list available
-providers.
+for "provider" are: `ollama`, `openai`, `anthropic`, `google`, `xai`,
+`deepseek` and `openrouter`. Use ? to list available providers.
 
 `b`
 
@@ -120,6 +132,11 @@ backend. The default model depends on the API:
 
 For [`Ollama`](https://ollama.ai/): `"codellama:13b-instruct"`
 For [`OpenAI`](https://platform.openai.com/docs/): `"gpt-3.5-turbo"`
+For [`Anthropic`](https://docs.anthropic.com/): `"claude-sonnet-5-5"`
+For [`Google`](https://ai.google.dev/gemini-api/docs): `"gemini-3.5-flash"`
+For [`xAI`](https://docs.x.ai/): `"grok-4.6"`
+For [`DeepSeek`](https://api-docs.deepseek.com/): `"deepseek-v4-flash"`
+For [`OpenRouter`](https://openrouter.ai/docs): `"openrouter/auto"`
 
 This can also be set with the environment variable `CHEWIE_MODEL`
 
@@ -160,12 +177,21 @@ use for generating embeddings. See the
 [openai documentation](https://platform.openai.com/docs/guides/embeddings) for
 a list of acceptable values. The default is `text-embedding-ada-002`.
 
+`google.emd="embedding model"`
+
+Like `openai.emd`, this sets the model used for generating embeddings with
+`google`. The default is `gemini-embedding-001`. `openrouter.emd` does the same for
+`openrouter`, with a default of `openai/text-embedding-3-small`. `anthropic`,
+`xai` and `deepseek` don't provide an embeddings API, so `emb` isn't available
+with them.
+
 ## Environment Variables
 
 `CHEWIE_AI_PROVIDER`
 
 Backend API to use. This can also be set on the command line with `aip`.
-Current valid values for "api" are: `ollama` and `openai`.
+Current valid values for "api" are: `ollama`, `openai`, `anthropic`,
+`google`, `xai`, `deepseek` and `openrouter`.
 
 `CHEWIE_CONTEXT_FILENAME`
 
@@ -181,6 +207,11 @@ Language model to use. The default model depends on the API:
 
 - [`Ollama`](https://ollama.ai/): `"codellama:7b-instruct"`
 - [`OpenAI`](https://platform.openai.com/docs/): `"gpt-3.5-turbo"`
+- [`Anthropic`](https://docs.anthropic.com/): `"claude-sonnet-5-5"`
+- [`Google`](https://ai.google.dev/gemini-api/docs): `"gemini-3.5-flash"`
+- [`xAI`](https://docs.x.ai/): `"grok-4.6"`
+- [`DeepSeek`](https://api-docs.deepseek.com/): `"deepseek-v4-flash"`
+- [`OpenRouter`](https://openrouter.ai/docs): `"openrouter/auto"`
 
 This can also be set with the command line option `mdl=`
 
@@ -200,11 +231,34 @@ default url depends on the API:
 `openai` - If `OPENAI_HOST` is set, that will be used. If not, then
 `https://api.openai.com` is used.
 
+`anthropic` - If `ANTHROPIC_HOST` is set, that will be used. If not, then
+`https://api.anthropic.com` is used.
+
+`google` - If `GOOGLE_HOST` is set, that will be used. If not, then
+`https://generativelanguage.googleapis.com` is used.
+
+`xai`, `deepseek`, `openrouter` - If `XAI_HOST`, `DEEPSEEK_HOST` or
+`OPENROUTER_HOST` is set, that will be used. If not, then `https://api.x.ai`,
+`https://api.deepseek.com` or `https://openrouter.ai/api` is used.
+
 `OPENAI_API_KEY`
 
 This is required for using OpenAI. You will need an account and access token,
 that should be assigned to this environment variable. Keep in mind, `OpenAI`
 queries incur charges.
+
+`ANTHROPIC_API_KEY`
+
+This is required for using `anthropic`. Queries incur charges.
+
+`GEMINI_API_KEY`
+
+This is required for using `google`. `GOOGLE_API_KEY` is used if
+`GEMINI_API_KEY` isn't set.
+
+`XAI_API_KEY`, `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY`
+
+These are required for using `xai`, `deepseek` and `openrouter`, respectively.
 
 ## Building
 
@@ -237,7 +291,9 @@ set, `ollama` will be used. `groq` is also accepted; it uses Groq's
 OpenAI-compatible endpoint and takes the key from `GROQ_API_KEY` (or
 `OPENAI_API_KEY`). Re-run a script with `-s` after changing the API. The model used by the
 script will depend on the API. For `openai`, generally `gpt-3.5-turbo` will be
-used. For `ollama`, different models are used which are tuned to the task.
+used, for `anthropic`, `claude-haiku-5-5`, for `google`, `gemini-3.5-flash`,
+for `xai`, `grok-4.6`, for `deepseek`, `deepseek-v4-flash` and for
+`openrouter`, `openrouter/auto`. For `ollama`, different models are used which are tuned to the task.
 
 ### chewie-chat
 

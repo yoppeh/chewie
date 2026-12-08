@@ -13,6 +13,26 @@ openai)
     ELIZA_MODEL="gpt-3.5-turbo"
     CHEWIE_AIP=(aip=openai)
     ;;
+anthropic)
+    ELIZA_MODEL="claude-haiku-5-5"
+    CHEWIE_AIP=(aip=anthropic)
+    ;;
+google)
+    ELIZA_MODEL="gemini-3.5-flash"
+    CHEWIE_AIP=(aip=google)
+    ;;
+xai)
+    ELIZA_MODEL="grok-4.6"
+    CHEWIE_AIP=(aip=xai)
+    ;;
+deepseek)
+    ELIZA_MODEL="deepseek-v4-flash"
+    CHEWIE_AIP=(aip=deepseek)
+    ;;
+openrouter)
+    ELIZA_MODEL="openrouter/auto"
+    CHEWIE_AIP=(aip=openrouter)
+    ;;
 groq)
     ELIZA_MODEL="llama3-8b-8192"
     CHEWIE_AIP=(aip=openai aih=https://api.groq.com/openai)

@@ -34,7 +34,12 @@ typedef enum api_id_t {
     api_id_none = 0,
     api_id_ollama = 1,
     api_id_openai = 2,
-    api_id_max = api_id_openai,
+    api_id_anthropic = 3,
+    api_id_google = 4,
+    api_id_xai = 5,
+    api_id_deepseek = 6,
+    api_id_openrouter = 7,
+    api_id_max = api_id_openrouter,
     api_id_default = api_id_ollama
 } api_id_t;
 
