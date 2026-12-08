@@ -6,7 +6,7 @@
 #
 
 echo "Setting up chewie-chat... "
-CHEWIECHAT_API="${CHEWIECHAT_API:-openai}"
+CHEWIECHAT_API="${CHEWIECHAT_API:-ollama}"
 # The default model depends on the API; CHEWIECHAT_MODEL overrides it.
 case "$CHEWIECHAT_API" in
 anthropic)
@@ -29,19 +29,19 @@ openrouter)
     CHEWIECHAT_DEFAULT_MODEL="openrouter/auto"
     CHEWIECHAT_AIP=(aip=openrouter)
     ;;
-groq)
-    # Groq's OpenAI-compatible endpoint, key from GROQ_API_KEY.
-    CHEWIECHAT_DEFAULT_MODEL="llama3-8b-8192"
-    CHEWIECHAT_AIP=(aip=openai aih=https://api.groq.com/openai)
-    export OPENAI_API_KEY="${GROQ_API_KEY:-$OPENAI_API_KEY}"
-    ;;
 ollama)
     CHEWIECHAT_DEFAULT_MODEL="codellama:7b-instruct"
     CHEWIECHAT_AIP=(aip=ollama)
     ;;
-*)
+openai)
     CHEWIECHAT_DEFAULT_MODEL="gpt-4o"
-    CHEWIECHAT_AIP=(aip="$CHEWIECHAT_API")
+    CHEWIECHAT_AIP=(aip=openai)
+    ;;
+*)
+    echo "Unknown API \"$CHEWIECHAT_API\", using ollama" >&2
+    CHEWIECHAT_API="ollama"
+    CHEWIECHAT_DEFAULT_MODEL="codellama:7b-instruct"
+    CHEWIECHAT_AIP=(aip=ollama)
     ;;
 esac
 CHEWIECHAT_MODEL="${CHEWIECHAT_MODEL:-$CHEWIECHAT_DEFAULT_MODEL}"

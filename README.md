@@ -80,10 +80,6 @@ variable will be used, or `https://generativelanguage.googleapis.com`. For
 `OPENROUTER_HOST` environment variables will be used, or `https://api.x.ai`,
 `https://api.deepseek.com` and `https://openrouter.ai/api`.
 
-Some other OpenAI compatible settings For `aih`:
-
-- [`groq`](https://groq.com), `https://api/groq.com`
-
 `aip="provider"`
 
 Specifies the AI provider, this is the backend AI API to use. This can also be
@@ -296,9 +292,7 @@ to your personal bin and sbin directories:
 These scripts setup contexts for specific tasks. Mostly included for reference.
 These will use whichever API is specified in the `CHEWIE_API` environment
 variable (or `CHEWIE_AI_PROVIDER`, if `CHEWIE_API` isn't set). If neither is
-set, `ollama` will be used. `groq` is also accepted; it uses Groq's
-OpenAI-compatible endpoint and takes the key from `GROQ_API_KEY` (or
-`OPENAI_API_KEY`). Re-run a script with `-s` after changing the API. The model used by the
+set, `ollama` will be used. Re-run a script with `-s` after changing the API. The model used by the
 script will depend on the API. For `openai`, generally `gpt-3.5-turbo` will be
 used, for `anthropic`, `claude-haiku-5-5`, for `google`, `gemini-3.5-flash`,
 for `xai`, `grok-4.6`, for `deepseek`, `deepseek-v4-flash` and for
