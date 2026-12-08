@@ -13,6 +13,7 @@
  * on to the API interface to be used to send the proper query to the API.
  */
 
+#include <limits.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,6 +51,7 @@ static int option_his_validate(option_t *option, json_object *actions_obj, json_
 static int option_mdl_validate(option_t *option, json_object *actions_obj, json_object *settings_obj);
 static int option_qry_validate(option_t *option, json_object *actions_obj, json_object *settings_obj);
 static int option_sys_validate(option_t *option, json_object *actions_obj, json_object *settings_obj);
+static int option_tlc_validate(option_t *option, json_object *actions_obj, json_object *settings_obj);
 static int option_h_validate(option_t *option, json_object *actions_obj, json_object *settings_obj);
 static int option_r_validate(option_t *option, json_object *actions_obj, json_object *settings_obj);
 static int option_u_validate(option_t *option, json_object *actions_obj, json_object *settings_obj);
@@ -151,6 +153,13 @@ static option_t option_sys = {
     .validate = option_sys_validate,
     .set_missing = set_missing_sys
 };
+static option_t option_tlc = {
+    .name = "tlc",
+    .description = "Set the maximum number of rounds of tool calls in one query (default 20).",
+    .arg_type = option_arg_required,
+    .value = NULL,
+    .validate = option_tlc_validate
+};
 static option_t option_emb = {
     .name = "emb",
     .description = "Generate embeddings for the input text.",
@@ -169,6 +178,7 @@ static option_t *common_options[] = {
     &option_mdl,
     &option_qry,
     &option_sys,
+    &option_tlc,
     &option_h,
     &option_r,
     &option_u,
@@ -558,6 +568,19 @@ static int option_sys_validate(option_t *option, json_object *actions_obj, json_
     (void)actions_obj;
     debug_enter();
     json_object_object_add(settings_obj, SETTING_KEY_SYSTEM_PROMPT, json_object_new_string(option->value));
+    debug_return 0;
+}
+
+static int option_tlc_validate(option_t *option, json_object *actions_obj, json_object *settings_obj) {
+    (void)actions_obj;
+    debug_enter();
+    char *end = NULL;
+    long n = option->value != NULL ? strtol(option->value, &end, 10) : 0;
+    if (option->value == NULL || option->value[0] == '\0' || *end != '\0' || n < 1 || n > INT_MAX) {
+        fprintf(stderr, "Invalid tool loop cap: \"%s\" (it must be a whole number from 1 to %d)\n", option->value != NULL ? option->value : "", INT_MAX);
+        debug_return 1;
+    }
+    json_object_object_add(settings_obj, SETTING_KEY_MAX_TOOL_ROUNDS, json_object_new_int((int)n));
     debug_return 0;
 }
 

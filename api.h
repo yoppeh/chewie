@@ -78,4 +78,11 @@ extern api_id_t api_name_to_id(const char *name);
  */
 extern const api_interface_t *api_get_aip_interface(api_id_t id);
 
+/**
+ * @brief Get the number of rounds of tool calls allowed in one query.
+ * @param options The settings.
+ * @return The tlc= value, or MAX_TOOL_ROUNDS_DEFAULT if it wasn't given.
+ */
+extern int api_get_max_tool_rounds(json_object *options);
+
 #endif // _API_H

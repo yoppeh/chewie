@@ -16,6 +16,7 @@
 #include "google.h"
 #include "ollama.h"
 #include "openai.h"
+#include "setting.h"
 
 /**
  * @brief List of API interfaces, indexed by api_id_t. These functions are 
@@ -48,6 +49,15 @@ api_id_t api_name_to_id(const char *name) {
         }
     }
     debug_return api_id_none;
+}
+
+int api_get_max_tool_rounds(json_object *options) {
+    debug_enter();
+    json_object *value = NULL;
+    if (json_object_object_get_ex(options, SETTING_KEY_MAX_TOOL_ROUNDS, &value) && value != NULL) {
+        debug_return json_object_get_int(value);
+    }
+    debug_return MAX_TOOL_ROUNDS_DEFAULT;
 }
 
 const api_interface_t *api_get_aip_interface(api_id_t id) {

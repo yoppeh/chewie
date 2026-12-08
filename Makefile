@@ -79,8 +79,8 @@ clean:
 
 action.o : chewie.h action.h api.h configure.h context.h file.h setting.h
 anthropic.o : chewie.h action.h anthropic.h api.h context.h file.h function.h option.h output.h setting.h sse.h
-api.o : chewie.h anthropic.h api.h google.h ollama.h openai.h
-configure.o : chewie.h action.h api.h configure.h context.h file.h option.h
+api.o : chewie.h anthropic.h api.h google.h ollama.h openai.h setting.h
+configure.o : chewie.h action.h api.h configure.h context.h file.h option.h setting.h
 context.o : chewie.h context.h file.h
 file.o : chewie.h file.h
 function.o : chewie.h function.h

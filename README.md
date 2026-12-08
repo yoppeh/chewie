@@ -163,6 +163,13 @@ otherwise, it applies to the context file specified in CHEWIE_CONTEXT_FILE.
 Set the "system" prompt. This can be used to set the tone for the AI's
 responses.
 
+`tlc=n`
+
+Set the maximum number of rounds of tool calls in one query. A round is one
+response from the model that asks for tools to be run. If the model asks for
+more rounds than this, chewie stops with an error and nothing is added to the
+context history. The default is 20.
+
 `u`
 
 Update the context file and exit.

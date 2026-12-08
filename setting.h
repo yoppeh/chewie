@@ -25,5 +25,9 @@
 #define SETTING_KEY_SYSTEM_PROMPT_PROMPT    "prompt"
 #define SETTING_KEY_SYSTEM_PROMPT_EXIT      "exit"
 #define SETTING_KEY_TOOLS                   "tools"
+#define SETTING_KEY_MAX_TOOL_ROUNDS         "max-tool-rounds"
+
+/// Rounds of tool calls allowed in one query when tlc= isn't given.
+#define MAX_TOOL_ROUNDS_DEFAULT             20
 
 #endif // _SETTING_H

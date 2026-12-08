@@ -68,6 +68,7 @@ static char *get_model_endpoint(const char *host, const char *model, const char 
 static json_object *get_tools(json_object *options);
 static void google_exit(void);
 static int google_init(void);
+static bool has_function_calls(json_object *parts);
 static json_object *new_text_content(const char *role, const char *text);
 static int option_emd_validate(option_t *option, json_object *actions_obj, json_object *settings_obj);
 static json_object *perform_request(json_object *body, const char *endpoint);
@@ -295,6 +296,19 @@ static int google_init(void) {
 }
 
 /**
+ * @brief Check whether the model's parts ask for any functions to be called.
+ */
+static bool has_function_calls(json_object *parts) {
+    debug_enter();
+    for (size_t i = 0, n = json_object_array_length(parts); i < n; i++) {
+        if (json_object_object_get_ex(json_object_array_get_idx(parts, i), "functionCall", NULL)) {
+            debug_return true;
+        }
+    }
+    debug_return false;
+}
+
+/**
  * @brief Create a Content object holding a single text part.
  * @param role "user", "model", or NULL for none.
  */
@@ -489,6 +503,8 @@ static int query(json_object *options) {
     const char *model = default_model;
     char *endpoint = NULL;
     int result = 1;
+    const int max_tool_rounds = api_get_max_tool_rounds(options);
+    int tool_rounds = 0;
     output_init(&output, options);
     sse_init(&parser, NULL, NULL, NULL);
     state.output = &output;
@@ -550,6 +566,14 @@ static int query(json_object *options) {
             output_end_line();
         fprintf(stderr, "Error: the response from %s ended before it was complete\n", host);
             goto term;
+        }
+        if (has_function_calls(state.parts)) {
+            if (tool_rounds >= max_tool_rounds) {
+                output_end_line();
+                fprintf(stderr, "Error: the model asked for more than %d rounds of tool calls; set a higher limit with tlc=\n", max_tool_rounds);
+                goto term;
+            }
+            tool_rounds++;
         }
         json_object *function_responses = use_tools(state.parts);
         if (function_responses == NULL) {

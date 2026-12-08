@@ -384,6 +384,8 @@ static int query(json_object *options) {
     const char *model = default_model;
     char *endpoint = NULL;
     int result = 1;
+    const int max_tool_rounds = api_get_max_tool_rounds(options);
+    int tool_rounds = 0;
     output_init(&output, options);
     sse_init(&parser, NULL, NULL, NULL);
     state.output = &output;
@@ -448,6 +450,12 @@ static int query(json_object *options) {
             goto term;
         }
         if (strcmp(state.stop_reason, "tool_use") == 0) {
+            if (tool_rounds >= max_tool_rounds) {
+                output_end_line();
+                fprintf(stderr, "Error: the model asked for more than %d rounds of tool calls; set a higher limit with tlc=\n", max_tool_rounds);
+                goto term;
+            }
+            tool_rounds++;
             /* The assistant's turn, including its tool_use blocks, goes back to the model followed by the results. */
             json_object *tool_results = use_tools(state.content);
             if (tool_results == NULL) {
