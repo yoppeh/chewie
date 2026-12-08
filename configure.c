@@ -212,8 +212,6 @@ int configure(json_object *actions_obj, json_object *settings_obj, int ac, char 
     if (context_set_model(json_object_get_string(json_object_object_get(settings_obj, SETTING_KEY_AI_MODEL)))) {
         debug_return 1;
     }
-    if (json_object_object_get(settings_obj, SETTING_KEY_FUNCTION_FILE) != NULL) {
-    }
     debug("settings_obj = %s\n", json_object_to_json_string(settings_obj)); 
 #ifdef DEBUG
     debug("configure() all options:\n"); debug_indent_inc();
@@ -364,13 +362,15 @@ term:
 
 static int set_missing_fun(option_t *option, json_object *actions_obj, json_object *settings_obj) {
     debug_enter();
-    json_object *value;
-    if (json_object_object_get_ex(settings_obj, SETTING_KEY_FUNCTION_FILE, &value)) {
-        if (context_set_function_filename(json_object_get_string(json_object_object_get(settings_obj, SETTING_KEY_FUNCTION_FILE)))) {
+    json_object *value = NULL;
+    /* fun= on the command line wins over the file saved in the context. This runs after the context is loaded, so it's also where fun= gets saved. */
+    if (json_object_object_get_ex(settings_obj, SETTING_KEY_FUNCTION_FILE, &value) && value != NULL) {
+        const char *fn = json_object_get_string(value);
+        if (context_set_function_filename(fn)) {
             debug_return 1;
         }
-        json_object_object_add(actions_obj, ACTION_KEY_LOAD_FUNCTION_FILE, json_object_new_string(option->value));
-        debug("function file is set to %s\n", json_object_get_string(value));
+        json_object_object_add(actions_obj, ACTION_KEY_LOAD_FUNCTION_FILE, json_object_new_string(fn));
+        debug("function file is set to %s\n", fn);
         debug_return 0;
     }
     const char *f = context_get_function_filename();
@@ -385,6 +385,7 @@ static int set_missing_mdl(option_t *option, json_object *actions_obj, json_obje
     debug_enter();
     json_object *value;
     const api_interface_t *api_interface = NULL;
+    char *default_model = NULL;
     if (json_object_object_get_ex(settings_obj, SETTING_KEY_AI_MODEL, &value)) {
         debug("model is set to %s\n", json_object_get_string(value));
         debug_return 0;
@@ -402,11 +403,19 @@ static int set_missing_mdl(option_t *option, json_object *actions_obj, json_obje
                 }
             }
             api_interface = api_get_aip_interface(id);
-            m = (char *)api_interface->get_default_model();
+            /* get_default_model() returns an allocated copy. */
+            default_model = (char *)api_interface->get_default_model();
+            m = default_model;
         }
     }
+    if (m == NULL) {
+        fprintf(stderr, "Error setting a language model\n");
+        debug_return 1;
+    }
+    /* m may point into the context's current model string; both calls copy it before anything replaces that string. */
     json_object_object_add(settings_obj, SETTING_KEY_AI_MODEL, json_object_new_string(m));
     context_set_model(m);
+    free(default_model);
     debug_return 0;
 }
 
@@ -493,8 +502,8 @@ static int option_emb_validate(option_t *option, json_object *actions_obj, json_
 
 static int option_fun_validate(option_t *option, json_object *actions_obj, json_object *settings_obj) {
     debug_enter();
-    json_object_object_add(actions_obj, ACTION_KEY_LOAD_FUNCTION_FILE, json_object_new_string(option->value));
-    context_set_function_filename(option->value);
+    /* The context isn't loaded yet; set_missing_fun() saves this to the context and schedules the load. */
+    json_object_object_add(settings_obj, SETTING_KEY_FUNCTION_FILE, json_object_new_string(option->value));
     debug_return 0;
 }
 

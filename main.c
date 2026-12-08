@@ -44,7 +44,7 @@ int main(int ac, char **av) {
     json_object *actions_obj = json_object_new_object();
     json_object *settings_obj = json_object_new_object();
     int result = 1;
-    if (actions_obj == NULL) {
+    if (actions_obj == NULL || settings_obj == NULL) {
         fprintf(stderr, "Error initializing JSON object\n");
         goto term;
     }

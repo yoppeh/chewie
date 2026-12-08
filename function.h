@@ -21,9 +21,10 @@ extern int function_init(void);
  * @brief Invoke the given function.
  * @param name Name of the function to invoke.
  * @param parameters JSON object containing the function parameters.
- * @return string containing the function result.
+ * @return Newly allocated string containing the function result, which the
+ * caller must free, or NULL on failure.
  */
-extern const char *function_invoke(const char *name, json_object *parameters);
+extern char *function_invoke(const char *name, json_object *parameters);
 
 /**
  * @brief Load the given LUA file.

@@ -118,8 +118,10 @@ extern char *file_read_tmp(FILE **f) {
     long len = ftell(*f);
     rewind(*f);
     char *result = malloc(len + 1);
-    fread(result, 1, len, *f);
-    result[len] = 0; // Null-terminate
+    if (result != NULL) {
+      size_t n = fread(result, 1, len, *f);
+      result[n] = 0; // Null-terminate
+    }
     fclose(*f);
     *f = NULL;
     debug_return result;

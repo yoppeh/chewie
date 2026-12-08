@@ -35,9 +35,11 @@ term:
   debug_return result;
 }
 
-const char *function_invoke(const char *name, json_object *args) {
+char *function_invoke(const char *name, json_object *args) {
+  (void)name;
+  (void)args;
   debug_enter();
-  const char *result = NULL;
+  char *result = NULL;
   debug("Function result: %s\n", result);
 term:
   debug_return result;

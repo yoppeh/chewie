@@ -51,8 +51,14 @@ void context_add_history(const char *prompt, const char *response, const int64_t
     if (context_obj == NULL) {
         debug_return;
     }
-    if (!json_object_object_get_ex(context_obj, CONTEXT_KEY_HISTORY, &history_obj)) {
+    if (!json_object_object_get_ex(context_obj, CONTEXT_KEY_HISTORY, &history_obj) || !json_object_is_type(history_obj, json_type_array)) {
+        if (history_obj != NULL) {
+            fprintf(stderr, "Warning: context history is not a list; starting a new history\n");
+        }
         history_obj = json_object_new_array();
+        if (history_obj == NULL) {
+            debug_return;
+        }
         json_object_object_add(context_obj, CONTEXT_KEY_HISTORY, history_obj);
     }
     if (prompt != NULL) {
@@ -69,7 +75,9 @@ void context_add_history(const char *prompt, const char *response, const int64_t
         json_object_object_add(new_entry, CONTEXT_KEY_RESPONSE, response_obj);
     }
     if (new_entry != NULL) {
-        json_object_array_add(history_obj, new_entry);
+        if (json_object_array_add(history_obj, new_entry) != 0) {
+            json_object_put(new_entry);
+        }
     } else {
         json_object_put(timestamp_obj);
         json_object_put(prompt_obj);

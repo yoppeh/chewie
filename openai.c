@@ -40,7 +40,7 @@ static const char ai_provider[] = "openai";
 static CURL *curl = NULL;
 
 static struct json_tokener *json = NULL;
-static char *auth_header = NULL;
+static struct curl_slist *curl_headers = NULL;
 static FILE *tmp_response = NULL;
 static int64_t timestamp = 0;
 static json_object *messages_obj = NULL;
@@ -65,7 +65,7 @@ static void setup_curl(json_object *json_obj, const char *endpoint, setup_curl_c
 static int string_compare(const void *a, const void *b);
 static int option_emd_validate(option_t *option, json_object *actions_obj, json_object *settings_obj);
 static int set_missing_emd(option_t *option, json_object *actions_obj, json_object *settings_obj);
-static json_object *use_tool(json_object *tool_response);
+static json_object *use_tool(json_object *tool_calls);
 
 static api_interface_t openai_api_interface = {
     .get_actions = get_actions,
@@ -147,23 +147,24 @@ static const char *get_default_model(void) {
 static int get_embeddings(json_object *settings) {
     debug_enter();
     CURLcode res;
-    json_object *query_obj = NULL; 
+    json_object *query_obj = NULL;
     json_object *json_obj = NULL;
     char *endpoint = NULL;
     const char *host = default_host;
+    int result = 1;
     if (openai_init()) {
-        debug_return 1;
+        goto term;
     }
     if (json_object_object_get_ex(settings, SETTING_KEY_AI_HOST, &json_obj)) {
         host = json_object_get_string(json_obj);
     }
     if ((endpoint = get_endpoint(host, api_get_embeddings_endpoint)) == NULL) {
-        debug_return 1;
+        goto term;
     }
     query_obj = json_object_new_object();
     if (query_obj == NULL) {
         fprintf(stderr, "Error creating new JSON object\n");
-        debug_return 1;
+        goto term;
     }
     json_object_object_add(query_obj, "input", json_object_get(json_object_object_get(settings, SETTING_KEY_PROMPT)));
     json_object_object_add(query_obj, "model", json_object_get(json_object_object_get(settings, SETTING_KEY_EMBEDDING_MODEL)));
@@ -171,30 +172,37 @@ static int get_embeddings(json_object *settings) {
     debug("openai get_embeddings: %s\n", json_object_to_json_string_ext(query_obj, JSON_C_TO_STRING_PLAIN));
     res = curl_easy_perform(curl);
     if (res != CURLE_OK) {
-        fprintf(stderr, "API request error: %s\n", curl_easy_strerror(res));
-        debug_return 1;
+        if (res != CURLE_WRITE_ERROR) {
+            fprintf(stderr, "API request error: %s\n", curl_easy_strerror(res));
+        }
+        goto term;
     }
+    result = 0;
+term:
+    /* query_obj owns the buffer curl posted from, so free it only after the request is done. */
+    json_object_put(query_obj);
+    free(endpoint);
     openai_exit();
-    debug_return 0;
+    debug_return result;
 }
 
 static size_t get_embeddings_callback(void *contents, size_t size, size_t nmemb, void *user_data) {
     debug_enter();
-    static json_object *json_obj = NULL;
+    size_t len = size * nmemb;
+    size_t result = 0;
     enum json_tokener_error jerr;
-    json_obj = json_tokener_parse_ex(json, contents, nmemb);
+    json_object *json_obj = json_tokener_parse_ex(json, contents, len);
     jerr = json_tokener_get_error(json);
     if (jerr == json_tokener_continue) {
-        debug_return nmemb;
+        debug_return len;
     }
     if (jerr != json_tokener_success) {
         fprintf(stderr, "Error parsing JSON response: %s\n", json_tokener_error_desc(jerr));
         debug_return 0;
     }
-    enum json_type type = json_object_get_type(json_obj);
-    if (type != json_type_object) {
+    if (!json_object_is_type(json_obj, json_type_object)) {
         fprintf(stderr, "Response doesn't appear to be a JSON object\n");
-        debug_return 0;
+        goto term;
     }
     json_object *error_obj = json_object_object_get(json_obj, "error");
     if (error_obj != NULL) {
@@ -204,21 +212,31 @@ static size_t get_embeddings_callback(void *contents, size_t size, size_t nmemb,
         } else {
             fprintf(stderr, "Error getting message from response\n");
         }
-        debug_return 0;
+        goto term;
     }
-    json_obj = json_object_object_get(json_obj, "data");
-    for (int x = 0, y = json_object_array_length(json_obj); x < y; x++) {
-        json_object *embedding_obj = json_object_array_get_idx(json_obj, x);
-        json_object *object = json_object_object_get(embedding_obj, "object");
-        if (strcmp(json_object_get_string(object), "embedding") == 0) {
+    json_object *data_obj = json_object_object_get(json_obj, "data");
+    if (!json_object_is_type(data_obj, json_type_array)) {
+        fprintf(stderr, "Error getting embeddings from response\n");
+        goto term;
+    }
+    for (size_t x = 0, y = json_object_array_length(data_obj); x < y; x++) {
+        json_object *embedding_obj = json_object_array_get_idx(data_obj, x);
+        const char *object = json_object_get_string(json_object_object_get(embedding_obj, "object"));
+        if (object != NULL && strcmp(object, "embedding") == 0) {
             json_object *embedding = json_object_object_get(embedding_obj, "embedding");
-            for (int i = 0, j = json_object_array_length(embedding); i < j; i++) {
+            if (!json_object_is_type(embedding, json_type_array)) {
+                continue;
+            }
+            for (size_t i = 0, j = json_object_array_length(embedding); i < j; i++) {
                 json_object *v = json_object_array_get_idx(embedding, i);
                 printf("%s\n", json_object_to_json_string_ext(v, JSON_C_TO_STRING_PLAIN));
             }
         }
     }
-    debug_return nmemb;
+    result = len;
+term:
+    json_object_put(json_obj);
+    debug_return result;
 }
 
 static char *get_endpoint(const char *host, const char *api_endpoint) {
@@ -244,6 +262,10 @@ static void openai_exit(void) {
     if (curl != NULL) {
         curl_easy_cleanup(curl);
         curl = NULL;
+    }
+    if (curl_headers != NULL) {
+        curl_slist_free_all(curl_headers);
+        curl_headers = NULL;
     }
     curl_global_cleanup();
     debug_return;
@@ -276,95 +298,110 @@ static int print_model_list(json_object *options) {
     json_object *field_obj = NULL;
     const char *host = default_host;
     char *endpoint = NULL;
+    int result = 1;
     if (openai_init()) {
-        debug_return 1;
+        goto term;
     }
     if (json_object_object_get_ex(options, SETTING_KEY_AI_HOST, &field_obj)) {
         host = json_object_get_string(field_obj);
     }
     if ((endpoint = get_endpoint(host, api_listmodels_endpoint)) == NULL) {
-        debug_return 1;
+        goto term;
     }
     setup_curl(NULL, endpoint, print_model_list_callback, NULL);
     printf("Models available at %s:\n", host);
     res = curl_easy_perform(curl);
     if (res != CURLE_OK) {
-        fprintf(stderr, "API request error: %s\n", curl_easy_strerror(res));
-        debug_return 1;
+        if (res != CURLE_WRITE_ERROR) {
+            fprintf(stderr, "API request error: %s\n", curl_easy_strerror(res));
+        }
+        goto term;
     }
+    result = 0;
+term:
+    free(endpoint);
     openai_exit();
-    debug_return 0;
+    debug_return result;
 }
 
 static size_t print_model_list_callback(void *contents, size_t size, size_t nmemb, void *user_data) {
     debug_enter();
-    static json_object *json_obj = NULL;
+    size_t len = size * nmemb;
+    size_t result = 0;
+    const char **model_names = NULL;
     enum json_tokener_error jerr;
-    json_obj = json_tokener_parse_ex(json, contents, nmemb);
+    json_object *json_obj = json_tokener_parse_ex(json, contents, len);
     jerr = json_tokener_get_error(json);
     if (jerr == json_tokener_continue) {
-        debug_return nmemb;
+        debug_return len;
     }
     if (jerr != json_tokener_success) {
         fprintf(stderr, "Error parsing JSON response: %s\n", json_tokener_error_desc(jerr));
         debug_return 0;
     }
-    enum json_type type = json_object_get_type(json_obj);
-    if (type != json_type_object) {
+    if (!json_object_is_type(json_obj, json_type_object)) {
         fprintf(stderr, "Response doesn't appear to be a JSON object\n");
-        debug_return 0;
+        goto term;
     }
-    json_obj = json_object_object_get(json_obj, "data");
-    array_list *models = json_object_get_array(json_obj);
-    if (models == NULL) {
+    json_object *data_obj = json_object_object_get(json_obj, "data");
+    if (!json_object_is_type(data_obj, json_type_array)) {
         fprintf(stderr, "Error getting models from response\n");
-        debug_return 0;
+        goto term;
     }
-    int model_count = array_list_length(models);
-    char **model_names = malloc(model_count * sizeof(char *));
+    size_t model_count = json_object_array_length(data_obj);
+    model_names = malloc((model_count + 1) * sizeof(char *));
     if (model_names == NULL) {
         fprintf(stderr, "Error allocating %zu bytes of memory for model names\n", model_count * sizeof(char *));
-        debug_return 0;
+        goto term;
     }
-    for (int i = 0; i < model_count; i++) {
-        json_object *model = array_list_get_idx(models, i);
+    for (size_t i = 0; i < model_count; i++) {
+        json_object *model = json_object_array_get_idx(data_obj, i);
         json_object *id = NULL;
-        if (json_object_object_get_ex(model, "id", &id)) {
-            model_names[i] = (char *)json_object_get_string(id);
+        if (json_object_object_get_ex(model, "id", &id) && json_object_get_string(id) != NULL) {
+            model_names[i] = json_object_get_string(id);
         } else {
             fprintf(stderr, "Error getting model id from response\n");
-            debug_return 0;
+            goto term;
         }
     }
     qsort(model_names, model_count, sizeof(char *), string_compare);
-    for (int i = 0; i < model_count; i++) {
+    for (size_t i = 0; i < model_count; i++) {
         printf("    %s\n", model_names[i]);
     }
-    debug_return nmemb;
+    result = len;
+term:
+    /* model_names points into json_obj's strings, so free json_obj last. */
+    free(model_names);
+    json_object_put(json_obj);
+    debug_return result;
 }
 
 static const char *query(json_object *options) {
     debug_enter();
     CURLcode res;
-    json_object *query_obj = NULL; 
+    json_object *query_obj = NULL;
     json_object *json_obj = NULL;
-    json_object *field_obj = NULL;
     json_object *prompt_obj = NULL;
     json_object *response_obj = NULL;
+    json_object *tool_calls = NULL;
     json_object *tool_outputs = NULL;
     json_object *user_obj = NULL;
     json_object *tools = NULL;
-    const char *response = NULL;
+    char *response = NULL;
     const char *prompt_str = NULL;
-    const char *endpoint = NULL;
+    char *endpoint = NULL;
     const char *host = default_host;
     const char *model = default_model;
     if (openai_init()) {
-        debug_return NULL;
+        goto term;
     }
     messages_obj = query_get_history(options);
     if (messages_obj == NULL) {
         messages_obj = json_object_new_array();
+        if (messages_obj == NULL) {
+            fprintf(stderr, "Error creating new JSON object\n");
+            goto term;
+        }
     }
     if (json_object_object_get_ex(options, SETTING_KEY_AI_HOST, &json_obj)) {
         host = json_object_get_string(json_obj);
@@ -375,12 +412,13 @@ static const char *query(json_object *options) {
     if ((endpoint = get_endpoint(host, api_query_endpoint)) == NULL) {
         goto term;
     }
-    if (json_object_object_get_ex(options, SETTING_KEY_PROMPT, &prompt_obj)) {
-        response_obj = json_object_new_object();
-        if (response_obj == NULL) {
-            fprintf(stderr, "Error creating new JSON object\n");
-            goto term;
-        }
+    /* query_callback() stores tool calls here, so it must exist even when there's no prompt. */
+    response_obj = json_object_new_object();
+    if (response_obj == NULL) {
+        fprintf(stderr, "Error creating new JSON object\n");
+        goto term;
+    }
+    if (json_object_object_get_ex(options, SETTING_KEY_PROMPT, &prompt_obj) && prompt_obj != NULL) {
         user_obj = json_object_new_object();
         if (user_obj == NULL) {
             fprintf(stderr, "Error creating new JSON object\n");
@@ -398,21 +436,24 @@ static const char *query(json_object *options) {
             fprintf(stderr, "Error adding user message to JSON object\n");
             goto term;
         }
+        user_obj = NULL; /* now owned by messages_obj */
     }
-    json_object *tool_calls = NULL;
     while (1) {
-        query_obj = json_object_new_object();
-        if (query_obj == NULL) {
-            fprintf(stderr, "Error creating new JSON object\n");
-            goto term;
-        }
-        json_object_object_add(query_obj, "model", json_object_new_string(model));
         if (tool_outputs != NULL) {
+            /* Record the assistant's tool calls and their outputs so the model sees them in the next request. */
             json_object *new_entry = json_object_new_object();
+            if (new_entry == NULL) {
+                fprintf(stderr, "Error creating new JSON object\n");
+                goto term;
+            }
             json_object_object_add(new_entry, "role", json_object_new_string("assistant"));
             json_object_object_add(new_entry, "content", NULL);
             json_object_object_add(new_entry, "tool_calls", json_object_get(tool_calls));
-            json_object_array_add(messages_obj, new_entry);
+            if (json_object_array_add(messages_obj, new_entry) != 0) {
+                json_object_put(new_entry);
+                fprintf(stderr, "Error adding tool calls to JSON object\n");
+                goto term;
+            }
             size_t array_len = json_object_array_length(tool_outputs);
             for (size_t i = 0; i < array_len; i++) {
                 json_object *tool_output = json_object_array_get_idx(tool_outputs, i);
@@ -420,7 +461,17 @@ static const char *query(json_object *options) {
                     json_object_array_add(messages_obj, json_object_get(tool_output));
                 }
             }
-        } 
+            json_object_put(tool_outputs);
+            tool_outputs = NULL;
+            json_object_put(tool_calls);
+            tool_calls = NULL;
+        }
+        query_obj = json_object_new_object();
+        if (query_obj == NULL) {
+            fprintf(stderr, "Error creating new JSON object\n");
+            goto term;
+        }
+        json_object_object_add(query_obj, "model", json_object_new_string(model));
         json_object_object_add(query_obj, "messages", json_object_get(messages_obj));
         if (json_object_object_get_ex(options, SETTING_KEY_TOOLS, &tools)) {
             if (tools == NULL) {
@@ -431,19 +482,26 @@ static const char *query(json_object *options) {
         }
         setup_curl(query_obj, endpoint, query_callback, response_obj);
         res = curl_easy_perform(curl);
+        /* query_obj owns the buffer curl posted from, so free it only after the request is done. */
+        json_object_put(query_obj);
+        query_obj = NULL;
         if (res != CURLE_OK) {
-            if (json_object_object_get_ex(response_obj, "tool_calls", &tool_calls)) {
-                if (tool_calls != NULL) {
-                    json_object_get(tool_calls);
-                    json_object_object_del(response_obj, "tool_calls");
-                    tool_outputs = use_tool(tool_calls);
-                    if (tool_outputs == NULL) {
-                        goto term;
-                    }
-                    curl_easy_reset(curl);
-                    json_tokener_reset(json);
-                    continue;
+            if (json_object_object_get_ex(response_obj, "tool_calls", &tool_calls) && tool_calls != NULL) {
+                /* Take a reference before removing it from response_obj, which would otherwise free it. */
+                json_object_get(tool_calls);
+                json_object_object_del(response_obj, "tool_calls");
+                tool_outputs = use_tool(tool_calls);
+                if (tool_outputs == NULL) {
+                    goto term;
                 }
+                curl_easy_reset(curl);
+                json_tokener_reset(json);
+                continue;
+            }
+            tool_calls = NULL;
+            /* A write error means query_callback() rejected the response and already said why. */
+            if (res != CURLE_WRITE_ERROR) {
+                fprintf(stderr, "API request error: %s\n", curl_easy_strerror(res));
             }
             goto term;
         }
@@ -461,75 +519,82 @@ static const char *query(json_object *options) {
     context_add_history(prompt_str, response, timestamp);
     context_update();
 term:
+    json_object_put(query_obj);
+    json_object_put(tool_calls);
+    json_object_put(tool_outputs);
+    json_object_put(user_obj);
+    json_object_put(response_obj);
+    json_object_put(messages_obj);
+    messages_obj = NULL;
+    free(response);
+    free(endpoint);
     openai_exit();
     debug_return NULL;
 }
 
 static size_t query_callback(void *contents, size_t size, size_t nmemb, void *user_data) {
     debug_enter();
-    static json_object *json_obj = NULL;
     json_object *response_obj = (json_object *)user_data;
+    size_t len = size * nmemb;
+    size_t result = 0;
     enum json_tokener_error jerr;
-    json_obj = json_tokener_parse_ex(json, contents, nmemb);
+    json_object *json_obj = json_tokener_parse_ex(json, contents, len);
     jerr = json_tokener_get_error(json);
     if (jerr == json_tokener_continue) {
-        debug("Response: %s\n", (char *)contents);
-        debug_return nmemb;
+        debug("Response: %.*s\n", (int)len, (char *)contents);
+        debug_return len;
     }
     if (jerr != json_tokener_success) {
         fprintf(stderr, "Error parsing JSON response: %s\n", json_tokener_error_desc(jerr));
         debug_return 0;
     }
-    enum json_type type = json_object_get_type(json_obj);
-    if (type == json_type_object) {
-        debug("Response: %s\n", json_object_to_json_string_ext(json_obj, JSON_C_TO_STRING_PLAIN));
-        json_object *choices = NULL;
-        json_object *error = NULL;
-        if (json_object_object_get_ex(json_obj, "choices", &choices)) {
-            json_object *choice = json_object_array_get_idx(choices, 0);
-            json_object *content = NULL;
-            json_object *message = NULL;
-            json_object *tools = NULL;
-            if (choice == NULL) {
-                fprintf(stderr, "Error getting choice from response\n");
-                debug_return 0;
-            }
-            if (json_object_object_get_ex(choice, "message", &message)) {
-                if (json_object_object_get_ex(message, "tool_calls", &tools) && tools != NULL) {
-                    json_object_object_add(response_obj, "tool_calls", json_object_get(tools));
-                    debug("Received: %s\n", json_object_to_json_string_ext(json_obj, JSON_C_TO_STRING_PLAIN));
-                    debug("Received tool call: %s\n", json_object_to_json_string_ext(tools, JSON_C_TO_STRING_PLAIN));
-                    debug_return 0;
-                }
-                if (json_object_object_get_ex(message, "content", &content) && content != NULL) {
-                    const char *s = (char *)json_object_get_string(content);
-                    printf("%s\n", s);
-                    file_append_tmp(&tmp_response, s);
-                } else {
-                    fprintf(stderr, "Error getting content from response\n");
-                    debug_return 0;
-                }
-            } else {
-                fprintf(stderr, "Error getting message from response\n");
-                debug_return 0;
-            }
-        } else if (json_object_object_get_ex(json_obj, "error", &error)) {
-            json_object *message = NULL;
-            if (json_object_object_get_ex(error, "message", &message)) {
-                fprintf(stderr, "API error: %s\n", json_object_get_string(message));
-            } else {
-                fprintf(stderr, "Error getting message from response\n");
-            }
-            debug_return 0;
+    if (!json_object_is_type(json_obj, json_type_object)) {
+        fprintf(stderr, "Response doesn't appear to be a JSON object:\n%.*s\n", (int)len, (char *)contents);
+        goto term;
+    }
+    debug("Response: %s\n", json_object_to_json_string_ext(json_obj, JSON_C_TO_STRING_PLAIN));
+    json_object *choices = NULL;
+    json_object *error = NULL;
+    if (json_object_object_get_ex(json_obj, "choices", &choices)) {
+        json_object *choice = json_object_is_type(choices, json_type_array) ? json_object_array_get_idx(choices, 0) : NULL;
+        json_object *content = NULL;
+        json_object *message = NULL;
+        json_object *tools = NULL;
+        if (choice == NULL) {
+            fprintf(stderr, "Error getting choice from response\n");
+            goto term;
+        }
+        if (!json_object_object_get_ex(choice, "message", &message)) {
+            fprintf(stderr, "Error getting message from response\n");
+            goto term;
+        }
+        if (json_object_object_get_ex(message, "tool_calls", &tools) && tools != NULL) {
+            /* Returning 0 stops the transfer; query() sees the tool calls in response_obj and runs them. */
+            json_object_object_add(response_obj, "tool_calls", json_object_get(tools));
+            debug("Received tool call: %s\n", json_object_to_json_string_ext(tools, JSON_C_TO_STRING_PLAIN));
+            goto term;
+        }
+        if (!json_object_object_get_ex(message, "content", &content) || content == NULL) {
+            fprintf(stderr, "Error getting content from response\n");
+            goto term;
+        }
+        const char *s = json_object_get_string(content);
+        printf("%s\n", s);
+        file_append_tmp(&tmp_response, s);
+        result = len;
+    } else if (json_object_object_get_ex(json_obj, "error", &error)) {
+        json_object *message = NULL;
+        if (json_object_object_get_ex(error, "message", &message)) {
+            fprintf(stderr, "API error: %s\n", json_object_get_string(message));
         } else {
-            fprintf(stderr, "Error getting response from API\n");
-            debug_return 0;
+            fprintf(stderr, "Error getting message from response\n");
         }
     } else {
-        fprintf(stderr, "Response doesn't appear to be a JSON object:\n%*s\n", (int)nmemb, (char *)contents);
-        debug_return 0;
+        fprintf(stderr, "Error getting response from API\n");
     }
-    debug_return nmemb;
+term:
+    json_object_put(json_obj);
+    debug_return result;
 }
 
 static json_object *query_get_history(json_object *options) {
@@ -600,23 +665,29 @@ static void setup_curl(json_object *query_obj, const char *endpoint, setup_curl_
         fprintf(stderr, "Error getting access token\n");
         exit(1);
     }
-    int auth_header_size = sizeof(auth_prefix) + strlen(token);
-    auth_header = malloc(auth_header_size);
+    size_t auth_header_size = sizeof(auth_prefix) + strlen(token);
+    char *auth_header = malloc(auth_header_size);
     if (auth_header == NULL) {
-        fprintf(stderr, "Error allocating %d bytes of memory for auth header\n", auth_header_size);
+        fprintf(stderr, "Error allocating %zu bytes of memory for auth header\n", auth_header_size);
         exit(1);
     }
-    sprintf(auth_header, "%s%s", auth_prefix, token);
-    struct curl_slist *headers = curl_slist_append(NULL, auth_header);
+    snprintf(auth_header, auth_header_size, "%s%s", auth_prefix, token);
+    /* curl keeps using the header list until the next request, so the previous list is freed here (or in openai_exit) rather than right away. */
+    if (curl_headers != NULL) {
+        curl_slist_free_all(curl_headers);
+        curl_headers = NULL;
+    }
+    curl_headers = curl_slist_append(NULL, auth_header);
+    free(auth_header);
     if (query_obj) {
         const char *s = json_object_to_json_string_ext(query_obj, JSON_C_TO_STRING_PLAIN);
-        headers = curl_slist_append(headers, "Content-Type: application/json");
+        curl_headers = curl_slist_append(curl_headers, "Content-Type: application/json");
         curl_easy_setopt(curl, CURLOPT_POSTFIELDS, s);
-        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, strlen(s));
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)strlen(s));
         curl_easy_setopt(curl, CURLOPT_POST, 1L);
-    } 
+    }
     curl_easy_setopt(curl, CURLOPT_URL, endpoint);
-    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, curl_headers);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, callback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, (void *)response_obj);
     debug_return;
@@ -629,109 +700,116 @@ static int string_compare(const void *a, const void *b) {
 
 static int option_emd_validate(option_t *option, json_object *actions_obj, json_object *settings_obj) {
     debug_enter();
+    /* The provider may not be known yet (it can come later on the command line or from the context), so only reject a provider that is explicitly something else. */
     json_object *api_object = NULL;
-    if (!json_object_object_get_ex(settings_obj, SETTING_KEY_AI_PROVIDER, &api_object)) {
-        fprintf(stderr, "Error getting AI provider from settings\n");
-        debug_return 1;
-    }
-    if (api_object == NULL || strcmp(json_object_get_string(api_object), ai_provider) != 0) {
+    if (json_object_object_get_ex(settings_obj, SETTING_KEY_AI_PROVIDER, &api_object) && api_object != NULL && strcmp(json_object_get_string(api_object), ai_provider) != 0) {
         fprintf(stderr, "Error: AI provider is not %s\n", ai_provider);
         debug_return 1;
     }
+    /* The context isn't loaded while options are parsed; set_missing_emd() saves this to the context. */
     json_object_object_add(settings_obj, SETTING_KEY_EMBEDDING_MODEL, json_object_new_string(option->value));
-    json_object *openai_obj = context_get(ai_provider);
-    if (openai_obj == NULL) {
-        openai_obj = json_object_new_object();
-        if (openai_obj == NULL) {
-            fprintf(stderr, "Error creating new JSON object\n");
-            debug_return 1;
-        }
-    }
-    json_object_object_add(openai_obj, SETTING_KEY_EMBEDDING_MODEL, json_object_new_string(option->value));
-    context_set(ai_provider, openai_obj);
     debug_return 0;
 }
 
 static int set_missing_emd(option_t *option, json_object *actions_obj, json_object *settings_obj) {
     debug_enter();
-    json_object *value;
+    json_object *value = NULL;
     json_object *openai_obj = context_get(ai_provider);
-    if (json_object_object_get_ex(settings_obj, SETTING_KEY_EMBEDDING_MODEL, &value)) {
-        debug("openai embedding model is set to %s\n", json_object_get_string(value));
-        debug_return 0;
-    }
     const char *m = NULL;
-    if (openai_obj != NULL) {
-        json_object_object_get_ex(openai_obj, SETTING_KEY_EMBEDDING_MODEL, &value);
-        if (value != NULL) {
+    if (json_object_object_get_ex(settings_obj, SETTING_KEY_EMBEDDING_MODEL, &value) && value != NULL) {
+        m = json_object_get_string(value);
+        debug("openai embedding model is set to %s\n", m);
+    } else {
+        if (openai_obj != NULL && json_object_object_get_ex(openai_obj, SETTING_KEY_EMBEDDING_MODEL, &value) && value != NULL) {
             m = json_object_get_string(value);
         }
+        if (m == NULL) {
+            m = default_embedding_model;
+        }
+        debug("model in context file is %s\n", m);
+        json_object_object_add(settings_obj, SETTING_KEY_EMBEDDING_MODEL, json_object_new_string(m));
     }
-    if (m == NULL) {
-        m = default_embedding_model;
-    }
-    debug("model in context file is %s\n", m);
-    json_object_object_add(settings_obj, SETTING_KEY_EMBEDDING_MODEL, json_object_new_string(m));
-    if (openai_obj == NULL) {
+    if (openai_obj != NULL) {
+        /* openai_obj belongs to the context, so updating it in place is enough. json_object_new_string() copies m before the old value (which m may point into) is released. */
+        json_object_object_add(openai_obj, SETTING_KEY_EMBEDDING_MODEL, json_object_new_string(m));
+    } else {
         openai_obj = json_object_new_object();
         if (openai_obj == NULL) {
             fprintf(stderr, "Error creating new JSON object\n");
             debug_return 1;
         }
+        json_object_object_add(openai_obj, SETTING_KEY_EMBEDDING_MODEL, json_object_new_string(m));
+        /* context_set() takes its own reference. */
+        context_set(ai_provider, openai_obj);
+        json_object_put(openai_obj);
     }
-    json_object_object_add(openai_obj, SETTING_KEY_EMBEDDING_MODEL, json_object_new_string(m));
-    debug("wrote %s to context file\n", json_object_to_json_string_ext(openai_obj, JSON_C_TO_STRING_PRETTY));
-    context_set(ai_provider, openai_obj);
+    debug("wrote %s to context file\n", json_object_to_json_string_ext(context_get(ai_provider), JSON_C_TO_STRING_PRETTY));
     debug_return 0;
 }
 
-static json_object *use_tool(json_object *tool_response) {
+static json_object *use_tool(json_object *tool_calls) {
     debug_enter();
-    json_object *results = json_object_new_array();
-    json_object *result = json_object_new_object();
-    array_list *tools = json_object_get_array(tool_response);
-    size_t j = array_list_length(tools);
-    if (result == NULL) {
-        fprintf(stderr, "Error creating new JSON object\n");
-        debug_return NULL;
+    json_object *results = NULL;
+    if (!json_object_is_type(tool_calls, json_type_array)) {
+        fprintf(stderr, "Error: tool calls are not an array\n");
+        goto fail;
     }
-    for (size_t i = 0; i < j; i++) {
-        json_object *tool = array_list_get_idx(tools, i);
+    results = json_object_new_array();
+    if (results == NULL) {
+        fprintf(stderr, "Error creating new JSON object\n");
+        goto fail;
+    }
+    for (size_t i = 0, n = json_object_array_length(tool_calls); i < n; i++) {
+        json_object *tool = json_object_array_get_idx(tool_calls, i);
         json_object *tool_id = NULL;
         json_object *tool_type = NULL;
         json_object *tool_function = NULL;
-        const char *tool_id_str = NULL;
-        if (json_object_object_get_ex(tool, "type", &tool_type)) {
-            if (strcmp(json_object_get_string(tool_type), "function") != 0) {
-                fprintf(stderr, "Error unrecognzied tool type: %s\n", json_object_get_string(tool_type));
-                debug_return NULL;
-            }
+        json_object *name = NULL;
+        json_object *arguments = NULL;
+        if (json_object_object_get_ex(tool, "type", &tool_type) && strcmp(json_object_get_string(tool_type), "function") != 0) {
+            fprintf(stderr, "Error unrecognized tool type: %s\n", json_object_get_string(tool_type));
+            goto fail;
         }
-        if (json_object_object_get_ex(tool, "id", &tool_id)) {
-            tool_id_str = json_object_get_string(tool_id);
+        if (!json_object_object_get_ex(tool, "id", &tool_id) || json_object_get_string(tool_id) == NULL) {
+            fprintf(stderr, "Error getting tool call id\n");
+            goto fail;
         }
-        if (json_object_object_get_ex(tool, "function", &tool_function)) {
-            json_object *name = NULL;
-            json_object *arguments = NULL;
-            if (!json_object_object_get_ex(tool_function, "name", &name)) {
-                fprintf(stderr, "Error getting tool function name\n");
-                debug_return NULL;
-            }
-            if (!json_object_object_get_ex(tool_function, "arguments", &arguments)) {
-                fprintf(stderr, "Error getting tool function arguments\n");
-                debug_return NULL;
-            }
-            const char *sr = function_invoke(json_object_get_string(name), arguments);
-            if (sr == NULL) {
-                fprintf(stderr, "Tool function returned a NULL result\n");
-                debug_return NULL;
-            }
-            json_object_object_add(result, "role", json_object_new_string("tool"));
-            json_object_object_add(result, "name", name);
-            json_object_object_add(result, "tool_call_id", json_object_new_string(tool_id_str));
-            json_object_object_add(result, "content", json_object_new_string(sr));
-            json_object_array_add(results, json_object_get(result));
+        if (!json_object_object_get_ex(tool, "function", &tool_function)) {
+            fprintf(stderr, "Error getting tool function\n");
+            goto fail;
+        }
+        if (!json_object_object_get_ex(tool_function, "name", &name) || json_object_get_string(name) == NULL) {
+            fprintf(stderr, "Error getting tool function name\n");
+            goto fail;
+        }
+        if (!json_object_object_get_ex(tool_function, "arguments", &arguments)) {
+            fprintf(stderr, "Error getting tool function arguments\n");
+            goto fail;
+        }
+        char *output = function_invoke(json_object_get_string(name), arguments);
+        if (output == NULL) {
+            fprintf(stderr, "Tool function returned a NULL result\n");
+            goto fail;
+        }
+        /* A new object for each call: tool_id belongs to tool_calls, so it's added with its own reference. */
+        json_object *result = json_object_new_object();
+        if (result == NULL) {
+            free(output);
+            fprintf(stderr, "Error creating new JSON object\n");
+            goto fail;
+        }
+        json_object_object_add(result, "role", json_object_new_string("tool"));
+        json_object_object_add(result, "tool_call_id", json_object_get(tool_id));
+        json_object_object_add(result, "content", json_object_new_string(output));
+        free(output);
+        if (json_object_array_add(results, result) != 0) {
+            json_object_put(result);
+            fprintf(stderr, "Error adding tool result to JSON object\n");
+            goto fail;
         }
     }
-    return results;
+    debug_return results;
+fail:
+    json_object_put(results);
+    debug_return NULL;
 }
