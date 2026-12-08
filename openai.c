@@ -58,7 +58,7 @@ static void openai_exit(void);
 static int openai_init(void);
 static int print_model_list(json_object *options);
 static size_t print_model_list_callback(void *contents, size_t size, size_t nmemb, void *user_data);
-static const char *query(json_object *options);
+static int query(json_object *options);
 static size_t query_callback(void *contents, size_t size, size_t nmemb, void *user_data);
 static json_object *query_get_history(json_object *options);
 static void setup_curl(json_object *json_obj, const char *endpoint, setup_curl_callback_t callback, json_object *response_obj);
@@ -376,7 +376,7 @@ term:
     debug_return result;
 }
 
-static const char *query(json_object *options) {
+static int query(json_object *options) {
     debug_enter();
     CURLcode res;
     json_object *query_obj = NULL;
@@ -392,6 +392,7 @@ static const char *query(json_object *options) {
     char *endpoint = NULL;
     const char *host = default_host;
     const char *model = default_model;
+    int result = 1;
     if (openai_init()) {
         goto term;
     }
@@ -518,6 +519,7 @@ static const char *query(json_object *options) {
     }
     context_add_history(prompt_str, response, timestamp);
     context_update();
+    result = 0;
 term:
     json_object_put(query_obj);
     json_object_put(tool_calls);
@@ -529,7 +531,7 @@ term:
     free(response);
     free(endpoint);
     openai_exit();
-    debug_return NULL;
+    debug_return result;
 }
 
 static size_t query_callback(void *contents, size_t size, size_t nmemb, void *user_data) {

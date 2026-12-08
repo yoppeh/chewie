@@ -186,7 +186,9 @@ static action_result_t query(json_object *settings, json_object *data) {
             query = NULL;
         }
     }
-    api_interface->query(settings);
+    if (api_interface->query(settings)) {
+        debug_return ACTION_ERROR;
+    }
     debug_return ACTION_END;
 }
 

@@ -36,6 +36,9 @@ static struct json_tokener *json = NULL;
 static struct curl_slist *curl_headers = NULL;
 static const char *prompt_str = NULL;
 static int64_t timestamp = 0;
+/* Set by handle_query_object() while a query response streams in. */
+static bool query_done = false;
+static bool query_failed = false;
 
 static action_t **get_actions(void);
 static option_t **get_options(void);
@@ -50,7 +53,7 @@ static void ollama_exit(void);
 static int ollama_init(void);
 static size_t print_curl_data(char *data, size_t len);
 static int print_model_list(json_object *options);
-static const char *query(json_object *json_obj);
+static int query(json_object *json_obj);
 static size_t query_callback(char *ptr, size_t size, size_t nmemb, void *user_data);
 static void setup_curl(json_object *query_obj, const char *endpoint, curl_callback_t callback);
 static int string_compare(const void *a, const void *b);
@@ -264,7 +267,7 @@ term:
     debug_return result;
 }
 
-static const char *query(json_object *options) {
+static int query(json_object *options) {
     debug_enter();
     CURLcode res;
     char *endpoint = NULL;
@@ -279,6 +282,7 @@ static const char *query(json_object *options) {
     const char *model = default_model;
     const char *embeddings = NULL;
     const char *system_prompt = NULL;
+    int result = 1;
     debug("options: %s\n", json_object_to_json_string_ext(options, JSON_C_TO_STRING_PRETTY));
     if (ollama_init()) {
         goto term;
@@ -336,6 +340,8 @@ static const char *query(json_object *options) {
     debug("query() post data: %s\n", json_object_to_json_string_ext(query_obj, JSON_C_TO_STRING_PRETTY));
     setup_curl(query_obj, endpoint, query_callback);
     timestamp = time(NULL);
+    query_done = false;
+    query_failed = false;
     res = curl_easy_perform(curl);
     if (res != CURLE_OK) {
         if (res != CURLE_WRITE_ERROR) {
@@ -344,12 +350,21 @@ static const char *query(json_object *options) {
         goto term;
     }
     fprintf(stdout, "\n");
+    if (query_failed) {
+        goto term;
+    }
+    /* Ollama sends a final object with "done": true; without it the response was cut short and nothing was saved. */
+    if (!query_done) {
+        fprintf(stderr, "Error: the response from %s ended before it was complete\n", host);
+        goto term;
+    }
+    result = 0;
 term:
     /* query_obj owns the buffer curl posted from, so free it only after the request is done. */
     json_object_put(query_obj);
     free(endpoint);
     ollama_exit();
-    debug_return NULL;
+    debug_return result;
 }
 
 static int handle_query_object(json_object *json_obj) {
@@ -362,7 +377,9 @@ static int handle_query_object(json_object *json_obj) {
     }
     if (json_object_object_get_ex(json_obj, "error", &data)) {
         fprintf(stderr, "\n>> Error: %s\n", json_object_get_string(data));
-        debug_return 0;
+        query_failed = true;
+        /* Stop the transfer; query() reports the failure. */
+        debug_return 1;
     }
     if (json_object_object_get_ex(json_obj, "response", &data)) {
         const char *response = json_object_get_string(data);
@@ -386,6 +403,7 @@ static int handle_query_object(json_object *json_obj) {
             fprintf(stderr, "Error constructing JSON updates object\n");
             free(response);
             free(embeddings);
+            query_failed = true;
             debug_return 1;
         }
         if (embeddings != NULL) {
@@ -400,6 +418,7 @@ static int handle_query_object(json_object *json_obj) {
         context_update();
         free(response);
         free(embeddings);
+        query_done = true;
     }
     debug_return 0;
 }

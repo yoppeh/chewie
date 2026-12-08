@@ -23,8 +23,8 @@ typedef option_t **(*api_get_option_func_t)(void);
 typedef const char *(*api_get_func_t)(void);
 /** @brief API functions that print to stdout. */
 typedef int (*api_print_func_t)(json_object *options);
-/** @brief API function that queries the host. */
-typedef const char *(*api_query_func_t)(json_object *options);
+/** @brief API function that queries the host. Returns 0 on success, 1 on failure. */
+typedef int (*api_query_func_t)(json_object *options);
 
 /**
  * @brief AIP API ID.
