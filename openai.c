@@ -1,7 +1,7 @@
 /**
  * @file openai.c
  * @author Warren Mann (warren@nonvol.io)
- * @brief Interface to OpenAI API and the providers that use the same API: x.ai, DeepSeek and OpenRouter.
+ * @brief Interface to OpenAI API and the providers that use the same API: x.ai, DeepSeek, OpenRouter and GitHub Copilot.
  * @version 0.1.0
  * @date 2024-04-27
  * @copyright Copyright (c) 2024
@@ -22,33 +22,45 @@
 #include "context.h"
 #include "file.h"
 #include "function.h"
-#include "option.h"
 #include "openai.h"
 #include "output.h"
 #include "setting.h"
 #include "sse.h"
 
-#define SETTING_KEY_EMBEDDING_MODEL    "embedding_model"
-
 typedef size_t (*setup_curl_callback_t)(void *, size_t, size_t, void *);
 
-static const char api_query_endpoint[] = "/v1/chat/completions";
-static const char api_get_embeddings_endpoint[] = "/v1/embeddings";
-static const char api_listmodels_endpoint[] = "/v1/models";
+static const char api_query_endpoint[] = "/chat/completions";
+static const char api_get_embeddings_endpoint[] = "/embeddings";
+static const char api_listmodels_endpoint[] = "/models";
 static const char auth_prefix[] = "Authorization: Bearer ";
+
+/* GitHub Copilot: a GitHub OAuth token is exchanged for a short-lived Copilot token, and Copilot only answers clients that identify themselves as an integration it knows. */
+static const char copilot_token_url[] = "https://api.github.com/copilot_internal/v2/token";
+static const char *const copilot_headers[] = {
+    "Copilot-Integration-Id: vscode-chat",
+    "Editor-Version: vscode/1.99.0",
+    "Openai-Intent: conversation-panel",
+    NULL
+};
 
 /** @brief What differs between the providers that use OpenAI's API. */
 typedef struct openai_provider_t {
     const char *name;                       // Provider name, as given with aip=.
-    const char *default_host;               // Host when neither aih= nor host_env is given; the API paths (/v1/...) are appended to it.
+    const char *default_host;               // Host when neither aih= nor host_env is given; path_prefix and the API paths are appended to it.
+    const char *path_prefix;                // Put between the host and the API paths, such as "/v1".
     const char *host_env;                   // Environment variable that overrides default_host.
-    const char *key_env;                    // Environment variable holding the API key.
+    const char *key_env;                    // Environment variable holding the API key, named in the error when there's no key.
+    const char *(*get_token)(void);         // Gets the bearer token, NULL to read it from key_env.
+    const char *const *headers;             // Extra request headers, NULL terminated, or NULL.
     const char *default_model;              // Model when none is given.
     const char *default_embedding_model;    // Embedding model when none is given, NULL if the provider has no embeddings API.
 } openai_provider_t;
 
+static const char *copilot_get_token(void);
+
 static const openai_provider_t openai_provider = {
     .name = "openai",
+    .path_prefix = "/v1",
     .default_host = "https://api.openai.com",
     .host_env = "OPENAI_HOST",
     .key_env = "OPENAI_API_KEY",
@@ -58,6 +70,7 @@ static const openai_provider_t openai_provider = {
 
 static const openai_provider_t xai_provider = {
     .name = "xai",
+    .path_prefix = "/v1",
     .default_host = "https://api.x.ai",
     .host_env = "XAI_HOST",
     .key_env = "XAI_API_KEY",
@@ -67,6 +80,7 @@ static const openai_provider_t xai_provider = {
 
 static const openai_provider_t deepseek_provider = {
     .name = "deepseek",
+    .path_prefix = "/v1",
     .default_host = "https://api.deepseek.com",
     .host_env = "DEEPSEEK_HOST",
     .key_env = "DEEPSEEK_API_KEY",
@@ -76,6 +90,7 @@ static const openai_provider_t deepseek_provider = {
 
 static const openai_provider_t openrouter_provider = {
     .name = "openrouter",
+    .path_prefix = "/v1",
     .default_host = "https://openrouter.ai/api",
     .host_env = "OPENROUTER_HOST",
     .key_env = "OPENROUTER_API_KEY",
@@ -83,12 +98,16 @@ static const openai_provider_t openrouter_provider = {
     .default_embedding_model = "openai/text-embedding-3-small"
 };
 
-static const openai_provider_t *all_providers[] = {
-    &openai_provider,
-    &xai_provider,
-    &deepseek_provider,
-    &openrouter_provider,
-    NULL
+static const openai_provider_t copilot_provider = {
+    .name = "copilot",
+    .default_host = "https://api.githubcopilot.com",
+    .path_prefix = "",
+    .host_env = "COPILOT_HOST",
+    .key_env = "COPILOT_GITHUB_TOKEN",
+    .get_token = copilot_get_token,
+    .headers = copilot_headers,
+    .default_model = "gpt-5-mini",
+    .default_embedding_model = "text-embedding-3-small"
 };
 
 /** @brief The provider whose query, model list or embeddings request is running. */
@@ -100,6 +119,9 @@ static struct json_tokener *json = NULL;
 static struct curl_slist *curl_headers = NULL;
 static json_object *messages_obj = NULL;
 
+/** @brief Set when a write callback stops the transfer after printing why. Over HTTP/2 curl can report that as a receive error rather than CURLE_WRITE_ERROR, so this, not the curl code, says whether to print the curl error. */
+static bool callback_stopped = false;
+
 /** @brief What query_event() collects from a streamed response. */
 typedef struct query_state_t {
     output_t *output;           // Where the response text goes.
@@ -108,7 +130,6 @@ typedef struct query_state_t {
     bool done;                  // The "[DONE]" event arrived.
 } query_state_t;
 
-static const openai_provider_t *find_provider(const char *name);
 static const char *get_access_token(void);
 static const char *get_default_host(const openai_provider_t *p);
 static action_t **get_actions(void);
@@ -126,41 +147,32 @@ static int append_string(json_object *str_obj, const char *s);
 static json_object *query_get_history(json_object *options);
 static void setup_curl(json_object *json_obj, const char *endpoint, setup_curl_callback_t callback, void *user_data);
 static int string_compare(const void *a, const void *b);
-static int option_emd_validate(option_t *option, json_object *actions_obj, json_object *settings_obj);
-static int set_missing_emd(option_t *option, json_object *actions_obj, json_object *settings_obj);
+static void print_unparsed_response(const void *contents, size_t len);
+static int configure_embedding_model(const openai_provider_t *p, json_object *settings_obj);
 static json_object *use_tool(json_object *tool_calls);
 
+
 /**
- * @brief Option that sets the embedding model, for a provider with an embeddings API. It shows up as <provider>.emd.
+ * @brief Define the configure function of a provider with an embeddings API, which settles its embedding model.
  */
-#define OPENAI_EMD_OPTION(id) \
-    static option_t id##_option_emd = { \
-        .name = "emd", \
-        .description = "Set the language model for embeddings.", \
-        .arg_type = option_arg_required, \
-        .value = NULL, \
-        .validate = option_emd_validate, \
-        .set_missing = set_missing_emd, \
-        .api = #id \
-    }; \
-    static option_t *id##_options[] = { &id##_option_emd, NULL };
+#define OPENAI_EMBEDDINGS_CONFIGURE(id) \
+    static int id##_configure(json_object *actions, json_object *settings) { (void)actions; return configure_embedding_model(&id##_provider, settings); }
 
 /**
  * @brief Define the API interface for a provider. The interface functions take no provider argument, so each provider gets small wrappers that select it before calling the shared code.
  * @param id The provider's name, which is also the prefix of its id##_provider description.
- * @param options The provider's option list, or NULL.
+ * @param configure The provider's configure function, or NULL.
  */
-#define OPENAI_COMPATIBLE_INTERFACE(id, options) \
+#define OPENAI_COMPATIBLE_INTERFACE(id, configure_func) \
     static const char *id##_get_api_name(void) { return id##_provider.name; } \
     static const char *id##_get_default_host(void) { return get_default_host(&id##_provider); } \
     static const char *id##_get_default_model(void) { return strdup(id##_provider.default_model); } \
-    static option_t **id##_get_options(void) { return options; } \
     static int id##_get_embeddings(json_object *settings) { provider = &id##_provider; return get_embeddings(settings); } \
     static int id##_print_model_list(json_object *settings) { provider = &id##_provider; return print_model_list(settings); } \
     static int id##_query(json_object *settings) { provider = &id##_provider; return query(settings); } \
     static api_interface_t id##_api_interface = { \
         .get_actions = get_actions, \
-        .get_options = id##_get_options, \
+        .configure = configure_func, \
         .get_default_host = id##_get_default_host, \
         .get_default_model = id##_get_default_model, \
         .get_embeddings = id##_get_embeddings, \
@@ -170,26 +182,21 @@ static json_object *use_tool(json_object *tool_calls);
     }; \
     const api_interface_t *id##_get_aip_interface(void) { return &id##_api_interface; }
 
-OPENAI_EMD_OPTION(openai)
-OPENAI_EMD_OPTION(openrouter)
+OPENAI_EMBEDDINGS_CONFIGURE(openai)
+OPENAI_EMBEDDINGS_CONFIGURE(openrouter)
+OPENAI_EMBEDDINGS_CONFIGURE(copilot)
 
-OPENAI_COMPATIBLE_INTERFACE(openai, openai_options)
+OPENAI_COMPATIBLE_INTERFACE(openai, openai_configure)
 OPENAI_COMPATIBLE_INTERFACE(xai, NULL)
 OPENAI_COMPATIBLE_INTERFACE(deepseek, NULL)
-OPENAI_COMPATIBLE_INTERFACE(openrouter, openrouter_options)
-
-static const openai_provider_t *find_provider(const char *name) {
-    debug_enter();
-    for (int i = 0; all_providers[i] != NULL; i++) {
-        if (strcmp(all_providers[i]->name, name) == 0) {
-            debug_return all_providers[i];
-        }
-    }
-    debug_return NULL;
-}
+OPENAI_COMPATIBLE_INTERFACE(openrouter, openrouter_configure)
+OPENAI_COMPATIBLE_INTERFACE(copilot, copilot_configure)
 
 static const char *get_access_token(void) {
     debug_enter();
+    if (provider->get_token != NULL) {
+        debug_return provider->get_token();
+    }
     debug_return getenv(provider->key_env);
 }
 
@@ -249,9 +256,10 @@ static int get_embeddings(json_object *settings) {
     json_object_object_add(query_obj, "model", json_object_get(json_object_object_get(settings, SETTING_KEY_EMBEDDING_MODEL)));
     setup_curl(query_obj, endpoint, get_embeddings_callback, NULL);
     debug("%s get_embeddings: %s\n", provider->name, json_object_to_json_string_ext(query_obj, JSON_C_TO_STRING_PLAIN));
+    callback_stopped = false;
     res = curl_easy_perform(curl);
     if (res != CURLE_OK) {
-        if (res != CURLE_WRITE_ERROR) {
+        if (!callback_stopped) {
             fprintf(stderr, "API request error: %s\n", curl_easy_strerror(res));
         }
         goto term;
@@ -277,11 +285,12 @@ static size_t get_embeddings_callback(void *contents, size_t size, size_t nmemb,
         debug_return len;
     }
     if (jerr != json_tokener_success) {
-        fprintf(stderr, "Error parsing JSON response: %s\n", json_tokener_error_desc(jerr));
+        print_unparsed_response(contents, len);
+        callback_stopped = true;
         debug_return 0;
     }
     if (!json_object_is_type(json_obj, json_type_object)) {
-        fprintf(stderr, "Response doesn't appear to be a JSON object\n");
+        print_unparsed_response(contents, len);
         goto term;
     }
     json_object *error_obj = json_object_object_get(json_obj, "error");
@@ -316,20 +325,20 @@ static size_t get_embeddings_callback(void *contents, size_t size, size_t nmemb,
     result = len;
 term:
     json_object_put(json_obj);
+    callback_stopped = result == 0;
     debug_return result;
 }
 
 static char *get_endpoint(const char *host, const char *api_endpoint) {
     debug_enter();
     char *endpoint = NULL;
-    long int endpoint_size = strlen(host) + strlen(api_endpoint) + 1;
+    long int endpoint_size = strlen(host) + strlen(provider->path_prefix) + strlen(api_endpoint) + 1;
     endpoint = malloc(endpoint_size);
     if (endpoint == NULL) {
         fprintf(stderr, "Error allocating memory for API endpoint\n");
         debug_return NULL;
     }
-    strncpy(endpoint, host, endpoint_size);
-    strncat(endpoint, api_endpoint, endpoint_size);
+    snprintf(endpoint, endpoint_size, "%s%s%s", host, provider->path_prefix, api_endpoint);
     debug_return endpoint;
 }
 
@@ -390,9 +399,10 @@ static int print_model_list(json_object *options) {
     }
     setup_curl(NULL, endpoint, print_model_list_callback, NULL);
     printf("Models available at %s:\n", host);
+    callback_stopped = false;
     res = curl_easy_perform(curl);
     if (res != CURLE_OK) {
-        if (res != CURLE_WRITE_ERROR) {
+        if (!callback_stopped) {
             fprintf(stderr, "API request error: %s\n", curl_easy_strerror(res));
         }
         goto term;
@@ -417,11 +427,12 @@ static size_t print_model_list_callback(void *contents, size_t size, size_t nmem
         debug_return len;
     }
     if (jerr != json_tokener_success) {
-        fprintf(stderr, "Error parsing JSON response: %s\n", json_tokener_error_desc(jerr));
+        print_unparsed_response(contents, len);
+        callback_stopped = true;
         debug_return 0;
     }
     if (!json_object_is_type(json_obj, json_type_object)) {
-        fprintf(stderr, "Response doesn't appear to be a JSON object\n");
+        print_unparsed_response(contents, len);
         goto term;
     }
     json_object *data_obj = json_object_object_get(json_obj, "data");
@@ -454,6 +465,7 @@ term:
     /* model_names points into json_obj's strings, so free json_obj last. */
     free(model_names);
     json_object_put(json_obj);
+    callback_stopped = result == 0;
     debug_return result;
 }
 
@@ -559,7 +571,7 @@ static int query(json_object *options) {
             debug("Received tool calls: %s\n", json_object_to_json_string_ext(state.tool_calls, JSON_C_TO_STRING_PLAIN));
             if (tool_rounds >= max_tool_rounds) {
                 output_end_line();
-                fprintf(stderr, "Error: the model asked for more than %d rounds of tool calls; set a higher limit with tlc=\n", max_tool_rounds);
+                fprintf(stderr, "Error: the model asked for more than %d rounds of tool calls; set a higher limit with --tool-rounds\n", max_tool_rounds);
                 goto term;
             }
             tool_rounds++;
@@ -831,7 +843,10 @@ static void setup_curl(json_object *query_obj, const char *endpoint, setup_curl_
     debug_enter();
     const char *token = get_access_token();
     if (token == NULL) {
-        fprintf(stderr, "Error: %s is not set\n", provider->key_env);
+        /* A get_token function prints its own error. */
+        if (provider->get_token == NULL) {
+            fprintf(stderr, "Error: %s is not set\n", provider->key_env);
+        }
         exit(1);
     }
     size_t auth_header_size = sizeof(auth_prefix) + strlen(token);
@@ -848,6 +863,9 @@ static void setup_curl(json_object *query_obj, const char *endpoint, setup_curl_
     }
     curl_headers = curl_slist_append(NULL, auth_header);
     free(auth_header);
+    for (int i = 0; provider->headers != NULL && provider->headers[i] != NULL; i++) {
+        curl_headers = curl_slist_append(curl_headers, provider->headers[i]);
+    }
     if (query_obj) {
         const char *s = json_object_to_json_string_ext(query_obj, JSON_C_TO_STRING_PLAIN);
         curl_headers = curl_slist_append(curl_headers, "Content-Type: application/json");
@@ -869,32 +887,30 @@ static int string_compare(const void *a, const void *b) {
     debug_return strcmp(*(char **)a, *(char **)b);
 }
 
-static int option_emd_validate(option_t *option, json_object *actions_obj, json_object *settings_obj) {
-    (void)actions_obj;
+/**
+ * @brief Print a response that isn't JSON, such as Copilot's plain text "unauthorized: ..." errors, with its HTTP status.
+ */
+static void print_unparsed_response(const void *contents, size_t len) {
     debug_enter();
-    /* The provider may not be known yet (it can come later on the command line or from the context), so only reject a provider that is explicitly something else. */
-    json_object *api_object = NULL;
-    if (json_object_object_get_ex(settings_obj, SETTING_KEY_AI_PROVIDER, &api_object) && api_object != NULL && strcmp(json_object_get_string(api_object), option->api) != 0) {
-        fprintf(stderr, "Error: AI provider is not %s\n", option->api);
-        debug_return 1;
+    long status = 0;
+    const char *s = contents;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    while (len > 0 && (s[len - 1] == '\n' || s[len - 1] == '\r' || s[len - 1] == ' ')) {
+        len--;
     }
-    /* The context isn't loaded while options are parsed; set_missing_emd() saves this to the context. */
-    json_object_object_add(settings_obj, SETTING_KEY_EMBEDDING_MODEL, json_object_new_string(option->value));
-    debug_return 0;
+    fprintf(stderr, "Error: unexpected response from %s (HTTP status %ld): %.*s\n", provider->name, status, (int)len, s);
+    debug_return;
 }
 
-static int set_missing_emd(option_t *option, json_object *actions_obj, json_object *settings_obj) {
-    (void)actions_obj;
+/**
+ * @brief Settle a provider's embedding model: --embedding-model, then the one saved in the context, then the provider's default; and save it in the context.
+ * @param p The provider, whose settings are saved in the context under its name.
+ */
+static int configure_embedding_model(const openai_provider_t *p, json_object *settings_obj) {
     debug_enter();
     json_object *value = NULL;
-    /* The option is named after its provider, and the provider's settings are saved in the context under that name. */
-    const openai_provider_t *p = find_provider(option->api);
-    json_object *openai_obj = context_get(option->api);
+    json_object *openai_obj = context_get(p->name);
     const char *m = NULL;
-    if (p == NULL) {
-        fprintf(stderr, "Error: unknown AI provider %s\n", option->api);
-        debug_return 1;
-    }
     if (json_object_object_get_ex(settings_obj, SETTING_KEY_EMBEDDING_MODEL, &value) && value != NULL) {
         m = json_object_get_string(value);
         debug("%s embedding model is set to %s\n", p->name, m);
@@ -919,10 +935,10 @@ static int set_missing_emd(option_t *option, json_object *actions_obj, json_obje
         }
         json_object_object_add(openai_obj, SETTING_KEY_EMBEDDING_MODEL, json_object_new_string(m));
         /* context_set() takes its own reference. */
-        context_set(option->api, openai_obj);
+        context_set(p->name, openai_obj);
         json_object_put(openai_obj);
     }
-    debug("wrote %s to context file\n", json_object_to_json_string_ext(context_get(option->api), JSON_C_TO_STRING_PRETTY));
+    debug("wrote %s to context file\n", json_object_to_json_string_ext(context_get(p->name), JSON_C_TO_STRING_PRETTY));
     debug_return 0;
 }
 
@@ -991,4 +1007,162 @@ static json_object *use_tool(json_object *tool_calls) {
 fail:
     json_object_put(results);
     debug_return NULL;
+}
+
+/** @brief Collects a response body for copilot_exchange_token(). */
+typedef struct copilot_buffer_t {
+    char *data;
+    size_t size;
+} copilot_buffer_t;
+
+static size_t copilot_buffer_callback(void *contents, size_t size, size_t nmemb, void *user_data) {
+    debug_enter();
+    copilot_buffer_t *buffer = user_data;
+    size_t len = size * nmemb;
+    char *data = realloc(buffer->data, buffer->size + len + 1);
+    if (data == NULL) {
+        fprintf(stderr, "Error allocating %zu bytes of memory for response\n", buffer->size + len + 1);
+        debug_return 0;
+    }
+    memcpy(data + buffer->size, contents, len);
+    buffer->data = data;
+    buffer->size += len;
+    buffer->data[buffer->size] = '\0';
+    debug_return len;
+}
+
+/**
+ * @brief Find the GitHub OAuth token that the Copilot editor plugins save, in apps.json or hosts.json in $XDG_CONFIG_HOME/github-copilot or ~/.config/github-copilot.
+ * @param source Set to the file the token came from.
+ * @param source_size The size of source.
+ * @return The token, which the caller frees, or NULL.
+ */
+static char *copilot_read_saved_token(char *source, size_t source_size) {
+    debug_enter();
+    static const char *const files[] = { "apps.json", "hosts.json", NULL };
+    const char *config_home = getenv("XDG_CONFIG_HOME");
+    const char *home = getenv("HOME");
+    char path[4096];
+    char *token = NULL;
+    for (int i = 0; files[i] != NULL && token == NULL; i++) {
+        if (config_home != NULL && config_home[0] != '\0') {
+            snprintf(path, sizeof(path), "%s/github-copilot/%s", config_home, files[i]);
+        } else if (home != NULL) {
+            snprintf(path, sizeof(path), "%s/.config/github-copilot/%s", home, files[i]);
+        } else {
+            break;
+        }
+        json_object *file_obj = json_object_from_file(path);
+        if (file_obj == NULL) {
+            continue;
+        }
+        /* Each entry is keyed by the host, such as "github.com" or "github.com:<app id>", and holds an oauth_token. */
+        json_object_object_foreach(file_obj, key, value) {
+            json_object *token_obj = NULL;
+            if (strncmp(key, "github.com", sizeof("github.com") - 1) == 0 && json_object_object_get_ex(value, "oauth_token", &token_obj) && json_object_get_string(token_obj) != NULL) {
+                token = strdup(json_object_get_string(token_obj));
+                snprintf(source, source_size, "%s", path);
+                break;
+            }
+        }
+        json_object_put(file_obj);
+    }
+    debug_return token;
+}
+
+/**
+ * @brief Exchange a GitHub OAuth token for a Copilot API token.
+ * @param status Set to the HTTP status of the exchange, 0 if there was no response.
+ * @return The Copilot token, which the caller frees, or NULL if GitHub didn't give one.
+ */
+static char *copilot_exchange_token(const char *github_token, long *status) {
+    debug_enter();
+    CURL *exchange = NULL;
+    struct curl_slist *headers = NULL;
+    copilot_buffer_t buffer = { 0 };
+    json_object *response_obj = NULL;
+    json_object *token_obj = NULL;
+    char *token = NULL;
+    char auth_header[1024];
+    *status = 0;
+    exchange = curl_easy_init();
+    if (exchange == NULL) {
+        fprintf(stderr, "Error initializing curl\n");
+        goto term;
+    }
+    snprintf(auth_header, sizeof(auth_header), "Authorization: token %s", github_token);
+    headers = curl_slist_append(headers, auth_header);
+    headers = curl_slist_append(headers, "Accept: application/json");
+    for (int i = 0; copilot_headers[i] != NULL; i++) {
+        headers = curl_slist_append(headers, copilot_headers[i]);
+    }
+    curl_easy_setopt(exchange, CURLOPT_URL, copilot_token_url);
+    curl_easy_setopt(exchange, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(exchange, CURLOPT_USERAGENT, "chewie");
+    curl_easy_setopt(exchange, CURLOPT_WRITEFUNCTION, copilot_buffer_callback);
+    curl_easy_setopt(exchange, CURLOPT_WRITEDATA, &buffer);
+    CURLcode res = curl_easy_perform(exchange);
+    if (res != CURLE_OK) {
+        fprintf(stderr, "API request error: %s\n", curl_easy_strerror(res));
+        goto term;
+    }
+    curl_easy_getinfo(exchange, CURLINFO_RESPONSE_CODE, status);
+    debug("copilot token exchange: HTTP %ld\n", *status);
+    if (*status != 200 || buffer.data == NULL) {
+        goto term;
+    }
+    response_obj = json_tokener_parse(buffer.data);
+    if (json_object_object_get_ex(response_obj, "token", &token_obj) && json_object_get_string(token_obj) != NULL) {
+        token = strdup(json_object_get_string(token_obj));
+    }
+term:
+    json_object_put(response_obj);
+    free(buffer.data);
+    curl_slist_free_all(headers);
+    if (exchange != NULL) {
+        curl_easy_cleanup(exchange);
+    }
+    debug_return token;
+}
+
+/**
+ * @brief Get the bearer token for GitHub Copilot. The GitHub token comes from COPILOT_GITHUB_TOKEN, GH_TOKEN or GITHUB_TOKEN, or from where the Copilot editor plugins save it. It's exchanged for a Copilot token; if GitHub won't exchange it, it's used as is, which Copilot accepts for tokens from its own sign-in.
+ * @return The token, kept for the rest of the run, or NULL after printing an error.
+ */
+static const char *copilot_get_token(void) {
+    debug_enter();
+    static char *token = NULL;
+    static const char *const token_envs[] = { "COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN", NULL };
+    char *github_token = NULL;
+    char source[4096] = "";
+    long status = 0;
+    if (token != NULL) {
+        debug_return token;
+    }
+    for (int i = 0; token_envs[i] != NULL && github_token == NULL; i++) {
+        const char *s = getenv(token_envs[i]);
+        if (s != NULL && s[0] != '\0') {
+            github_token = strdup(s);
+            snprintf(source, sizeof(source), "%s", token_envs[i]);
+        }
+    }
+    if (github_token == NULL) {
+        github_token = copilot_read_saved_token(source, sizeof(source));
+    }
+    if (github_token == NULL) {
+        fprintf(stderr, "Error: no GitHub token for Copilot. Set COPILOT_GITHUB_TOKEN, GH_TOKEN or GITHUB_TOKEN, or sign in to Copilot in your editor.\n");
+        debug_return NULL;
+    }
+    token = copilot_exchange_token(github_token, &status);
+    if (token != NULL) {
+        free(github_token);
+    } else if (status == 401) {
+        /* GitHub doesn't recognize the token at all, so Copilot won't either. Saved tokens go stale when an editor plugin signs in again and keeps its new token elsewhere. */
+        fprintf(stderr, "Error: GitHub rejected the token from %s as bad credentials. Sign in to Copilot again, or set COPILOT_GITHUB_TOKEN to a current token.\n", source);
+        free(github_token);
+        debug_return NULL;
+    } else {
+        token = github_token;
+    }
+    debug_return token;
 }

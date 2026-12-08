@@ -10,32 +10,36 @@ CHEWIE_API="${CHEWIE_API:-${CHEWIE_AI_PROVIDER:-ollama}}"
 case "$CHEWIE_API" in
 openai)
     ELIZA_MODEL="gpt-3.5-turbo"
-    CHEWIE_AIP=(aip=openai)
+    CHEWIE_AIP=(--provider=openai)
     ;;
 anthropic)
     ELIZA_MODEL="claude-haiku-5-5"
-    CHEWIE_AIP=(aip=anthropic)
+    CHEWIE_AIP=(--provider=anthropic)
     ;;
 google)
     ELIZA_MODEL="gemini-3.5-flash"
-    CHEWIE_AIP=(aip=google)
+    CHEWIE_AIP=(--provider=google)
     ;;
 xai)
     ELIZA_MODEL="grok-4.6"
-    CHEWIE_AIP=(aip=xai)
+    CHEWIE_AIP=(--provider=xai)
     ;;
 deepseek)
     ELIZA_MODEL="deepseek-v4-flash"
-    CHEWIE_AIP=(aip=deepseek)
+    CHEWIE_AIP=(--provider=deepseek)
     ;;
 openrouter)
     ELIZA_MODEL="openrouter/auto"
-    CHEWIE_AIP=(aip=openrouter)
+    CHEWIE_AIP=(--provider=openrouter)
+    ;;
+copilot)
+    ELIZA_MODEL="gpt-5-mini"
+    CHEWIE_AIP=(--provider=copilot)
     ;;
 *)
     CHEWIE_API="ollama"
     ELIZA_MODEL="samantha-mistral:7b-text-q8_0"
-    CHEWIE_AIP=(aip=ollama)
+    CHEWIE_AIP=(--provider=ollama)
     ;;
 esac
 
@@ -56,8 +60,8 @@ if [ "$1" == "-s" ] ; then
     echo "Using model \"$ELIZA_MODEL\""
     echo "Using context file \"$ELIZA_CONTEXT\""
     mkdir -p $ELIZA_CONTEXT_PATH
-    chewie "${CHEWIE_AIP[@]}" r u ctx="$ELIZA_CONTEXT" mdl="$ELIZA_MODEL" > /dev/null
-    chewie "${CHEWIE_AIP[@]}" u ctx="$ELIZA_CONTEXT" mdl="$ELIZA_MODEL" sys="You are an intelligent assistant in a friendly conversation with me. Offer advice and support. Your name is ELIZA. My name is ${USER}." > /dev/null
+    chewie "${CHEWIE_AIP[@]}" -r -u --context="$ELIZA_CONTEXT" --model="$ELIZA_MODEL" > /dev/null
+    chewie "${CHEWIE_AIP[@]}" -u --context="$ELIZA_CONTEXT" --model="$ELIZA_MODEL" --system="You are an intelligent assistant in a friendly conversation with me. Offer advice and support. Your name is ELIZA. My name is ${USER}." > /dev/null
     echo "done!"
     exit 0
 fi
@@ -67,5 +71,5 @@ echo "Press Ctrl-C to exit."
 while [ 1 ] ; do
     read -p "$USER > " input
     echo -n "Eliza > "
-    echo "$input" | chewie "${CHEWIE_AIP[@]}" ctx="$ELIZA_CONTEXT" mdl="$ELIZA_MODEL"
+    echo "$input" | chewie "${CHEWIE_AIP[@]}" --context="$ELIZA_CONTEXT" --model="$ELIZA_MODEL"
 done

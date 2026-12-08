@@ -11,37 +11,41 @@ CHEWIECHAT_API="${CHEWIECHAT_API:-ollama}"
 case "$CHEWIECHAT_API" in
 anthropic)
     CHEWIECHAT_DEFAULT_MODEL="claude-sonnet-5-5"
-    CHEWIECHAT_AIP=(aip=anthropic)
+    CHEWIECHAT_AIP=(--provider=anthropic)
     ;;
 google)
     CHEWIECHAT_DEFAULT_MODEL="gemini-3.5-flash"
-    CHEWIECHAT_AIP=(aip=google)
+    CHEWIECHAT_AIP=(--provider=google)
     ;;
 xai)
     CHEWIECHAT_DEFAULT_MODEL="grok-4.6"
-    CHEWIECHAT_AIP=(aip=xai)
+    CHEWIECHAT_AIP=(--provider=xai)
     ;;
 deepseek)
     CHEWIECHAT_DEFAULT_MODEL="deepseek-v4-flash"
-    CHEWIECHAT_AIP=(aip=deepseek)
+    CHEWIECHAT_AIP=(--provider=deepseek)
     ;;
 openrouter)
     CHEWIECHAT_DEFAULT_MODEL="openrouter/auto"
-    CHEWIECHAT_AIP=(aip=openrouter)
+    CHEWIECHAT_AIP=(--provider=openrouter)
+    ;;
+copilot)
+    CHEWIECHAT_DEFAULT_MODEL="gpt-5-mini"
+    CHEWIECHAT_AIP=(--provider=copilot)
     ;;
 ollama)
     CHEWIECHAT_DEFAULT_MODEL="codellama:7b-instruct"
-    CHEWIECHAT_AIP=(aip=ollama)
+    CHEWIECHAT_AIP=(--provider=ollama)
     ;;
 openai)
     CHEWIECHAT_DEFAULT_MODEL="gpt-4o"
-    CHEWIECHAT_AIP=(aip=openai)
+    CHEWIECHAT_AIP=(--provider=openai)
     ;;
 *)
     echo "Unknown API \"$CHEWIECHAT_API\", using ollama" >&2
     CHEWIECHAT_API="ollama"
     CHEWIECHAT_DEFAULT_MODEL="codellama:7b-instruct"
-    CHEWIECHAT_AIP=(aip=ollama)
+    CHEWIECHAT_AIP=(--provider=ollama)
     ;;
 esac
 CHEWIECHAT_MODEL="${CHEWIECHAT_MODEL:-$CHEWIECHAT_DEFAULT_MODEL}"
@@ -56,8 +60,8 @@ echo "Using context file \"$CHEWIECHAT_CONTEXT_FILE\""
 mkdir -p $CHEWIECHAT_CONTEXT_PATH
 if [ ! -f $CHEWIECHAT_CONTEXT_FILE ] ; then
     echo "Creating context file..."
-    chewie r u ctx="$CHEWIECHAT_CONTEXT_FILE" > /dev/null
-    chewie u "${CHEWIECHAT_AIP[@]}" mdl="$CHEWIECHAT_MODEL" ctx="$CHEWIECHAT_CONTEXT_FILE" sys="You are a helpful assistant." > /dev/null
+    chewie -r -u --context="$CHEWIECHAT_CONTEXT_FILE" > /dev/null
+    chewie -u "${CHEWIECHAT_AIP[@]}" --model="$CHEWIECHAT_MODEL" --context="$CHEWIECHAT_CONTEXT_FILE" --system="You are a helpful assistant." > /dev/null
     echo "context file created"
 fi
 
@@ -74,17 +78,17 @@ while [ 1 ] ; do
         echo "/r - reset context file"
         continue
     elif [ x"$input" == "x/l" ] ; then
-        chewie ctx="$CHEWIECHAT_CONTEXT_FILE" his
+        chewie --context="$CHEWIECHAT_CONTEXT_FILE" --history
         continue
     elif [ x"$input" == "x/q" ] ; then
         exit 0
     elif [ x"$input" == "x/r" ] ; then
         echo "Resetting context..."
-        chewie r u ctx="$CHEWIECHAT_CONTEXT_FILE" > /dev/null
-        chewie u "${CHEWIECHAT_AIP[@]}" mdl="$CHEWIECHAT_MODEL" ctx="$CHEWIECHAT_CONTEXT_FILE" sys="You are a helpful assistant." > /dev/null
+        chewie -r -u --context="$CHEWIECHAT_CONTEXT_FILE" > /dev/null
+        chewie -u "${CHEWIECHAT_AIP[@]}" --model="$CHEWIECHAT_MODEL" --context="$CHEWIECHAT_CONTEXT_FILE" --system="You are a helpful assistant." > /dev/null
         echo "context file reset"
         continue
     fi
     echo -n "chewie > "
-    echo "$input" | chewie "${CHEWIECHAT_AIP[@]}" mdl="$CHEWIECHAT_MODEL" ctx="$CHEWIECHAT_CONTEXT_FILE"
+    echo "$input" | chewie "${CHEWIECHAT_AIP[@]}" --model="$CHEWIECHAT_MODEL" --context="$CHEWIECHAT_CONTEXT_FILE"
 done

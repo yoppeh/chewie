@@ -23,7 +23,6 @@
 #include "context.h"
 #include "file.h"
 #include "function.h"
-#include "option.h"
 #include "output.h"
 #include "setting.h"
 #include "sse.h"
@@ -66,7 +65,6 @@ static const char *get_default_host(void);
 static const char *get_default_model(void);
 static int get_embeddings(json_object *settings);
 static char *get_endpoint(const char *host, const char *endpoint);
-static option_t **get_options(void);
 static json_object *get_tools(json_object *options);
 static int append_field(json_object *obj, const char *key, const char *s);
 static json_object *perform_request(json_object *body, const char *endpoint);
@@ -81,7 +79,6 @@ static size_t write_callback(void *contents, size_t size, size_t nmemb, void *us
 
 static api_interface_t anthropic_api_interface = {
     .get_actions = get_actions,
-    .get_options = get_options,
     .get_default_host = get_default_host,
     .get_default_model = get_default_model,
     .get_embeddings = get_embeddings,
@@ -176,11 +173,6 @@ static char *get_endpoint(const char *host, const char *api_endpoint) {
     }
     snprintf(endpoint, endpoint_size, "%s%s", host, api_endpoint);
     debug_return endpoint;
-}
-
-static option_t **get_options(void) {
-    debug_enter();
-    debug_return NULL;
 }
 
 /**
@@ -452,7 +444,7 @@ static int query(json_object *options) {
         if (strcmp(state.stop_reason, "tool_use") == 0) {
             if (tool_rounds >= max_tool_rounds) {
                 output_end_line();
-                fprintf(stderr, "Error: the model asked for more than %d rounds of tool calls; set a higher limit with tlc=\n", max_tool_rounds);
+                fprintf(stderr, "Error: the model asked for more than %d rounds of tool calls; set a higher limit with --tool-rounds\n", max_tool_rounds);
                 goto term;
             }
             tool_rounds++;

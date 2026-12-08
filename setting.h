@@ -26,8 +26,9 @@
 #define SETTING_KEY_SYSTEM_PROMPT_EXIT      "exit"
 #define SETTING_KEY_TOOLS                   "tools"
 #define SETTING_KEY_MAX_TOOL_ROUNDS         "max-tool-rounds"
+#define SETTING_KEY_EMBEDDING_MODEL         "embedding_model"
 
-/// Rounds of tool calls allowed in one query when tlc= isn't given.
+/// Rounds of tool calls allowed in one query when --tool-rounds isn't given.
 #define MAX_TOOL_ROUNDS_DEFAULT             20
 
 #endif // _SETTING_H

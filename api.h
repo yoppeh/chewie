@@ -13,12 +13,11 @@
 #include <json-c/json_object.h>
 
 #include "action.h"
-#include "option.h"
 
 /** @brief API function that returns a json object. */
 typedef action_t **(*api_get_action_func_t)(void);
-/** @brief API function that returns a json object. */
-typedef option_t **(*api_get_option_func_t)(void);
+/** @brief API function that applies the provider's own settings once the command line and context are read. Returns 0 on success, 1 on failure. */
+typedef int (*api_configure_func_t)(json_object *actions, json_object *settings);
 /** @brief API functions that return a string. */
 typedef const char *(*api_get_func_t)(void);
 /** @brief API functions that print to stdout. */
@@ -39,14 +38,15 @@ typedef enum api_id_t {
     api_id_xai = 5,
     api_id_deepseek = 6,
     api_id_openrouter = 7,
-    api_id_max = api_id_openrouter,
+    api_id_copilot = 8,
+    api_id_max = api_id_copilot,
     api_id_default = api_id_ollama
 } api_id_t;
 
 /** @brief API interface. */
 typedef struct api_interface_t {
     api_get_action_func_t   get_actions;        // Get actions for AI API.
-    api_get_option_func_t   get_options;        // Get option templates for AI API.
+    api_configure_func_t    configure;          // Apply provider-specific settings, or NULL.
     api_get_func_t          get_default_host;   // Get default host for AI API.
     api_get_func_t          get_default_model;  // Get default model.
     api_get_func_t          get_api_name;       // Get API name.
@@ -81,7 +81,7 @@ extern const api_interface_t *api_get_aip_interface(api_id_t id);
 /**
  * @brief Get the number of rounds of tool calls allowed in one query.
  * @param options The settings.
- * @return The tlc= value, or MAX_TOOL_ROUNDS_DEFAULT if it wasn't given.
+ * @return The --tool-rounds value, or MAX_TOOL_ROUNDS_DEFAULT if it wasn't given.
  */
 extern int api_get_max_tool_rounds(json_object *options);
 

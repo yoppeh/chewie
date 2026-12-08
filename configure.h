@@ -7,7 +7,7 @@
  * @copyright Copyright (c) 2024
  * @details
  * Configure according to command line arguments and environment. Uses 
- * getopt() to parse command line arguments and json-c to store the results in 
+ * copt to parse command line arguments and json-c to store the results in
  * a JSON object. That object is then sent to the action processor to execute 
  * any actions specified, such as dumping the query. The object is then passed 
  * on to the API interface to be used to send the proper query to the API.
@@ -17,8 +17,6 @@
 #define _CONFIGURE_H
 
 #include <json-c/json_object.h>
-
-#include "option.h"
 
 /** 
  * @brief Character used to indicate that a list of items should be 
@@ -43,5 +41,8 @@ extern const char *program_name;
  * @return * int 0 if successful, non-zero otherwise.
  */
 extern int configure(json_object *actions, json_object *settings, int ac, char **av);
+
+/** @brief Print the usage message, listing every option. */
+extern void configure_show_help(void);
 
 #endif // _CONFIGURE_H

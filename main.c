@@ -29,7 +29,6 @@
 #include "file.h"
 #include "function.h"
 #include "input.h"
-#include "option.h"
 #include "setting.h"
 #include "ollama.h"
 #include "openai.h"

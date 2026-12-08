@@ -10,32 +10,36 @@ CHEWIE_API="${CHEWIE_API:-${CHEWIE_AI_PROVIDER:-ollama}}"
 case "$CHEWIE_API" in
 openai)
     QN_MODEL="gpt-3.5-turbo"
-    CHEWIE_AIP=(aip=openai)
+    CHEWIE_AIP=(--provider=openai)
     ;;
 anthropic)
     QN_MODEL="claude-haiku-5-5"
-    CHEWIE_AIP=(aip=anthropic)
+    CHEWIE_AIP=(--provider=anthropic)
     ;;
 google)
     QN_MODEL="gemini-3.5-flash"
-    CHEWIE_AIP=(aip=google)
+    CHEWIE_AIP=(--provider=google)
     ;;
 xai)
     QN_MODEL="grok-4.6"
-    CHEWIE_AIP=(aip=xai)
+    CHEWIE_AIP=(--provider=xai)
     ;;
 deepseek)
     QN_MODEL="deepseek-v4-flash"
-    CHEWIE_AIP=(aip=deepseek)
+    CHEWIE_AIP=(--provider=deepseek)
     ;;
 openrouter)
     QN_MODEL="openrouter/auto"
-    CHEWIE_AIP=(aip=openrouter)
+    CHEWIE_AIP=(--provider=openrouter)
+    ;;
+copilot)
+    QN_MODEL="gpt-5-mini"
+    CHEWIE_AIP=(--provider=copilot)
     ;;
 *)
     CHEWIE_API="ollama"
     QN_MODEL="codellama:7b-instruct"
-    CHEWIE_AIP=(aip=ollama)
+    CHEWIE_AIP=(--provider=ollama)
     ;;
 esac
 
@@ -56,10 +60,10 @@ if [ "$1" == "-s" ] ; then
     echo "Using model \"$QN_MODEL\""
     echo "Using context file \"$QN_CONTEXT\""
     mkdir -p $QN_CONTEXT_PATH
-    chewie "${CHEWIE_AIP[@]}" r u ctx="$QN_CONTEXT" > /dev/null
-    chewie "${CHEWIE_AIP[@]}" u ctx="$QN_CONTEXT" mdl="$QN_MODEL" sys="You are an intelligent assistant helping me use NixOS. All of your responses should be in the context of using NixOS. If you do not know the answer to a question, just say \"I don't know\"." > /dev/null
+    chewie "${CHEWIE_AIP[@]}" -r -u --context="$QN_CONTEXT" > /dev/null
+    chewie "${CHEWIE_AIP[@]}" -u --context="$QN_CONTEXT" --model="$QN_MODEL" --system="You are an intelligent assistant helping me use NixOS. All of your responses should be in the context of using NixOS. If you do not know the answer to a question, just say \"I don't know\"." > /dev/null
     echo "done!"
     exit 0
 fi
 
-echo "$*" | chewie "${CHEWIE_AIP[@]}" ctx="$QN_CONTEXT" mdl="$QN_MODEL"
+echo "$*" | chewie "${CHEWIE_AIP[@]}" --context="$QN_CONTEXT" --model="$QN_MODEL"

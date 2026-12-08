@@ -31,7 +31,8 @@ const get_api_interface_func_t api_interfaces[] = {
     google_get_aip_interface,
     xai_get_aip_interface,
     deepseek_get_aip_interface,
-    openrouter_get_aip_interface
+    openrouter_get_aip_interface,
+    copilot_get_aip_interface
 };
 api_interface_t *api_interface;
 

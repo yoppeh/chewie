@@ -215,7 +215,8 @@ static action_result_t load_function_file(json_object *settings, json_object *da
 static action_result_t show_help(json_object *settings, json_object *data) {
     (void)settings;
     debug_enter();
-    option_show_help((option_t **)json_object_get_int64(data));
+    (void)data;
+    configure_show_help();
     debug_return ACTION_END;
 }
 

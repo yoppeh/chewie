@@ -41,7 +41,6 @@ static bool query_done = false;
 static bool query_failed = false;
 
 static action_t **get_actions(void);
-static option_t **get_options(void);
 static const char *get_api_name(void);
 static const char *get_default_host(void);
 static const char *get_default_model(void);
@@ -59,7 +58,6 @@ static int string_compare(const void *a, const void *b);
 
 static api_interface_t ollama_api_interface = {
     .get_actions = get_actions,
-    .get_options = get_options,
     .get_default_host = get_default_host,
     .get_default_model = get_default_model,
     .get_api_name = get_api_name,
@@ -79,11 +77,6 @@ static const char *get_api_name(void) {
 }
 
 static action_t **get_actions(void) {
-    debug_enter();
-    debug_return NULL;
-}
-
-static option_t **get_options(void) {
     debug_enter();
     debug_return NULL;
 }

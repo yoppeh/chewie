@@ -16,5 +16,6 @@ extern const api_interface_t *openai_get_aip_interface(void);
 extern const api_interface_t *xai_get_aip_interface(void);
 extern const api_interface_t *deepseek_get_aip_interface(void);
 extern const api_interface_t *openrouter_get_aip_interface(void);
+extern const api_interface_t *copilot_get_aip_interface(void);
 
 #endif // _OPENAI_H

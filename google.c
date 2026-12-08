@@ -23,12 +23,9 @@
 #include "file.h"
 #include "function.h"
 #include "google.h"
-#include "option.h"
 #include "output.h"
 #include "setting.h"
 #include "sse.h"
-
-#define SETTING_KEY_EMBEDDING_MODEL    "embedding_model"
 
 static const char default_host[] = "https://generativelanguage.googleapis.com";
 static const char api_models_endpoint[] = "/v1beta/models";
@@ -63,49 +60,32 @@ static const char *get_api_name(void);
 static const char *get_default_host(void);
 static const char *get_default_model(void);
 static int get_embeddings(json_object *settings);
-static option_t **get_options(void);
 static char *get_model_endpoint(const char *host, const char *model, const char *method);
 static json_object *get_tools(json_object *options);
 static void google_exit(void);
 static int google_init(void);
 static bool has_function_calls(json_object *parts);
 static json_object *new_text_content(const char *role, const char *text);
-static int option_emd_validate(option_t *option, json_object *actions_obj, json_object *settings_obj);
 static json_object *perform_request(json_object *body, const char *endpoint);
 static int print_model_list(json_object *options);
 static int query(json_object *options);
 static int query_event(const char *event, const char *data, void *user_data);
 static json_object *query_get_history(void);
 static int setup_request(json_object *body, const char *endpoint);
-static int set_missing_emd(option_t *option, json_object *actions_obj, json_object *settings_obj);
+static int configure_provider(json_object *actions_obj, json_object *settings_obj);
 static int string_compare(const void *a, const void *b);
 static json_object *use_tools(json_object *parts);
 static size_t write_callback(void *contents, size_t size, size_t nmemb, void *user_data);
 
 static api_interface_t google_api_interface = {
     .get_actions = get_actions,
-    .get_options = get_options,
+    .configure = configure_provider,
     .get_default_host = get_default_host,
     .get_default_model = get_default_model,
     .get_embeddings = get_embeddings,
     .get_api_name = get_api_name,
     .print_model_list = print_model_list,
     .query = query
-};
-
-static option_t option_emd = {
-    .name = "emd",
-    .description = "Set the language model for embeddings.",
-    .arg_type = option_arg_required,
-    .value = NULL,
-    .validate = option_emd_validate,
-    .set_missing = set_missing_emd,
-    .api = ai_provider
-};
-
-static option_t *options[] = {
-    &option_emd,
-    NULL
 };
 
 const api_interface_t *google_get_aip_interface(void) {
@@ -220,11 +200,6 @@ static char *get_model_endpoint(const char *host, const char *model, const char 
     debug_return endpoint;
 }
 
-static option_t **get_options(void) {
-    debug_enter();
-    debug_return options;
-}
-
 /**
  * @brief Convert the tool definitions in the settings (OpenAI's format) to Gemini's format.
  * @return New tools array holding one functionDeclarations object, NULL if there are none or on error.
@@ -324,20 +299,6 @@ static json_object *new_text_content(const char *role, const char *text) {
     }
     json_object_object_add(content, "parts", parts);
     debug_return content;
-}
-
-static int option_emd_validate(option_t *option, json_object *actions_obj, json_object *settings_obj) {
-    (void)actions_obj;
-    debug_enter();
-    /* The provider may not be known yet (it can come later on the command line or from the context), so only reject a provider that is explicitly something else. */
-    json_object *api_object = NULL;
-    if (json_object_object_get_ex(settings_obj, SETTING_KEY_AI_PROVIDER, &api_object) && api_object != NULL && strcmp(json_object_get_string(api_object), ai_provider) != 0) {
-        fprintf(stderr, "Error: AI provider is not %s\n", ai_provider);
-        debug_return 1;
-    }
-    /* The context isn't loaded while options are parsed; set_missing_emd() saves this to the context. */
-    json_object_object_add(settings_obj, SETTING_KEY_EMBEDDING_MODEL, json_object_new_string(option->value));
-    debug_return 0;
 }
 
 /**
@@ -570,7 +531,7 @@ static int query(json_object *options) {
         if (has_function_calls(state.parts)) {
             if (tool_rounds >= max_tool_rounds) {
                 output_end_line();
-                fprintf(stderr, "Error: the model asked for more than %d rounds of tool calls; set a higher limit with tlc=\n", max_tool_rounds);
+                fprintf(stderr, "Error: the model asked for more than %d rounds of tool calls; set a higher limit with --tool-rounds\n", max_tool_rounds);
                 goto term;
             }
             tool_rounds++;
@@ -704,8 +665,10 @@ static json_object *query_get_history(void) {
     debug_return history_obj;
 }
 
-static int set_missing_emd(option_t *option, json_object *actions_obj, json_object *settings_obj) {
-    (void)option;
+/**
+ * @brief Settle the embedding model: --embedding-model, then the one saved in the context, then the default; and save it in the context.
+ */
+static int configure_provider(json_object *actions_obj, json_object *settings_obj) {
     (void)actions_obj;
     debug_enter();
     json_object *value = NULL;
