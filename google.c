@@ -24,13 +24,15 @@
 #include "function.h"
 #include "google.h"
 #include "option.h"
+#include "output.h"
 #include "setting.h"
+#include "sse.h"
 
 #define SETTING_KEY_EMBEDDING_MODEL    "embedding_model"
 
 static const char default_host[] = "https://generativelanguage.googleapis.com";
 static const char api_models_endpoint[] = "/v1beta/models";
-static const char api_query_method[] = ":generateContent";
+static const char api_query_method[] = ":streamGenerateContent?alt=sse";
 static const char api_get_embeddings_method[] = ":embedContent";
 static const char api_listmodels_query[] = "?pageSize=1000";
 static const char default_model[] = "gemini-3.5-flash";
@@ -44,6 +46,14 @@ typedef struct response_buffer_t {
     char *data;
     size_t len;
 } response_buffer_t;
+
+/** @brief What query_event() collects from a streamed response. */
+typedef struct query_state_t {
+    output_t *output;           // Where the response text goes.
+    json_object *parts;         // The model's parts, as they arrived.
+    char finish_reason[32];     // Why the model stopped, empty until the last chunk.
+    char block_reason[64];      // Why the prompt was blocked, empty if it wasn't.
+} query_state_t;
 
 static CURL *curl = NULL;
 static struct curl_slist *curl_headers = NULL;
@@ -63,7 +73,9 @@ static int option_emd_validate(option_t *option, json_object *actions_obj, json_
 static json_object *perform_request(json_object *body, const char *endpoint);
 static int print_model_list(json_object *options);
 static int query(json_object *options);
+static int query_event(const char *event, const char *data, void *user_data);
 static json_object *query_get_history(void);
+static int setup_request(json_object *body, const char *endpoint);
 static int set_missing_emd(option_t *option, json_object *actions_obj, json_object *settings_obj);
 static int string_compare(const void *a, const void *b);
 static json_object *use_tools(json_object *parts);
@@ -320,24 +332,27 @@ static int option_emd_validate(option_t *option, json_object *actions_obj, json_
  * @param endpoint Full URL.
  * @return The parsed response, which the caller must release, or NULL on error (the error has already been reported).
  */
-static json_object *perform_request(json_object *body, const char *endpoint) {
+/**
+ * @brief Set up a request: headers, body and URL. The caller sets the write callback.
+ * @param body The request body, or NULL for a GET.
+ * @param endpoint The URL.
+ * @return 0 on success, 1 on failure.
+ */
+static int setup_request(json_object *body, const char *endpoint) {
     debug_enter();
-    response_buffer_t buffer = { NULL, 0 };
-    json_object *response = NULL;
-    json_object *error = NULL;
     const char *token = getenv("GEMINI_API_KEY");
     if (token == NULL) {
         token = getenv("GOOGLE_API_KEY");
     }
     if (token == NULL) {
         fprintf(stderr, "Error: GEMINI_API_KEY is not set\n");
-        debug_return NULL;
+        debug_return 1;
     }
     size_t auth_header_size = sizeof(auth_prefix) + strlen(token);
     char *auth_header = malloc(auth_header_size);
     if (auth_header == NULL) {
         fprintf(stderr, "Error allocating %zu bytes of memory for auth header\n", auth_header_size);
-        debug_return NULL;
+        debug_return 1;
     }
     snprintf(auth_header, auth_header_size, "%s%s", auth_prefix, token);
     curl_easy_reset(curl);
@@ -356,6 +371,17 @@ static json_object *perform_request(json_object *body, const char *endpoint) {
     }
     curl_easy_setopt(curl, CURLOPT_URL, endpoint);
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, curl_headers);
+    debug_return 0;
+}
+
+static json_object *perform_request(json_object *body, const char *endpoint) {
+    debug_enter();
+    response_buffer_t buffer = { NULL, 0 };
+    json_object *response = NULL;
+    json_object *error = NULL;
+    if (setup_request(body, endpoint)) {
+        debug_return NULL;
+    }
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_callback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, (void *)&buffer);
     CURLcode res = curl_easy_perform(curl);
@@ -453,15 +479,19 @@ static int query(json_object *options) {
     debug_enter();
     json_object *contents = NULL;
     json_object *tools = NULL;
-    json_object *response = NULL;
     json_object *json_obj = NULL;
-    FILE *tmp_response = NULL;
+    query_state_t state = { 0 };
+    output_t output;
+    sse_parser_t parser;
     char *response_text = NULL;
     const char *prompt_str = NULL;
     const char *host = default_host;
     const char *model = default_model;
     char *endpoint = NULL;
     int result = 1;
+    output_init(&output, options);
+    sse_init(&parser, NULL, NULL, NULL);
+    state.output = &output;
     if (google_init()) {
         goto term;
     }
@@ -484,10 +514,14 @@ static int query(json_object *options) {
     tools = get_tools(options);
     while (1) {
         json_object *query_obj = json_object_new_object();
-        if (query_obj == NULL) {
+        state.parts = json_object_new_array();
+        if (query_obj == NULL || state.parts == NULL) {
+            json_object_put(query_obj);
             fprintf(stderr, "Error creating new JSON object\n");
             goto term;
         }
+        state.finish_reason[0] = '\0';
+        state.block_reason[0] = '\0';
         if (json_object_object_get_ex(options, SETTING_KEY_SYSTEM_PROMPT, &json_obj) && json_obj != NULL && json_object_get_string_len(json_obj) > 0) {
             json_object_object_add(query_obj, "systemInstruction", new_text_content(NULL, json_object_get_string(json_obj)));
         }
@@ -495,83 +529,123 @@ static int query(json_object *options) {
         if (tools != NULL) {
             json_object_object_add(query_obj, "tools", json_object_get(tools));
         }
-        /* query_obj owns the buffer curl posts from, so free it only after the request is done. */
-        response = perform_request(query_obj, endpoint);
+        if (setup_request(query_obj, endpoint)) {
+            json_object_put(query_obj);
+            goto term;
+        }
+        sse_free(&parser);
+        sse_init(&parser, curl, query_event, &state);
+        int r = sse_perform(&parser);
+        /* query_obj owns the buffer curl posted from, so free it only after the request is done. */
         json_object_put(query_obj);
-        if (response == NULL) {
+        if (r != 0) {
             goto term;
         }
-        json_object *candidates = NULL;
-        json_object *candidate = NULL;
-        json_object *content = NULL;
-        json_object *parts = NULL;
-        json_object *finish_reason = NULL;
-        if (!json_object_object_get_ex(response, "candidates", &candidates) || (candidate = json_object_array_get_idx(candidates, 0)) == NULL) {
-            json_object *feedback = NULL;
-            json_object *block_reason = NULL;
-            if (json_object_object_get_ex(response, "promptFeedback", &feedback) && json_object_object_get_ex(feedback, "blockReason", &block_reason)) {
-                fprintf(stderr, "Error: the prompt was blocked: %s\n", json_object_get_string(block_reason));
-            } else {
-                fprintf(stderr, "Error getting response candidates\n");
-            }
+        if (state.block_reason[0] != '\0') {
+            fprintf(stderr, "Error: the prompt was blocked: %s\n", state.block_reason);
             goto term;
         }
-        json_object_object_get_ex(candidate, "finishReason", &finish_reason);
-        const char *finish = finish_reason != NULL ? json_object_get_string(finish_reason) : "";
-        if (!json_object_object_get_ex(candidate, "content", &content) || !json_object_object_get_ex(content, "parts", &parts) || !json_object_is_type(parts, json_type_array)) {
-            fprintf(stderr, "Error getting content from response (finish reason: %s)\n", finish[0] != '\0' ? finish : "none");
+        /* The last chunk carries the finish reason; without it the response was cut short. */
+        if (state.finish_reason[0] == '\0') {
+            output_end_line();
+        fprintf(stderr, "Error: the response from %s ended before it was complete\n", host);
             goto term;
         }
-        json_object *function_responses = use_tools(parts);
+        json_object *function_responses = use_tools(state.parts);
         if (function_responses == NULL) {
             goto term;
         }
         if (json_object_array_length(function_responses) > 0) {
             /* The model's turn goes back unchanged (it may carry thought signatures), followed by the function results. */
-            json_object_array_add(contents, json_object_get(content));
+            json_object *model_obj = json_object_new_object();
+            json_object_object_add(model_obj, "role", json_object_new_string("model"));
+            json_object_object_add(model_obj, "parts", state.parts);
+            state.parts = NULL;
+            json_object_array_add(contents, model_obj);
             json_object *user_obj = json_object_new_object();
             json_object_object_add(user_obj, "role", json_object_new_string("user"));
             json_object_object_add(user_obj, "parts", function_responses);
             json_object_array_add(contents, user_obj);
-            json_object_put(response);
-            response = NULL;
+            output_next_turn(&output);
             continue;
         }
         json_object_put(function_responses);
-        for (size_t i = 0, n = json_object_array_length(parts); i < n; i++) {
-            json_object *part = json_object_array_get_idx(parts, i);
-            json_object *text = NULL;
-            json_object *thought = NULL;
-            if (json_object_object_get_ex(part, "thought", &thought) && json_object_get_boolean(thought)) {
-                continue;
-            }
-            if (json_object_object_get_ex(part, "text", &text)) {
-                file_append_tmp(&tmp_response, json_object_get_string(text));
-            }
-        }
-        if (strcmp(finish, "MAX_TOKENS") == 0) {
+        if (strcmp(state.finish_reason, "MAX_TOKENS") == 0) {
             fprintf(stderr, "Warning: the response was cut off at the maximum number of tokens\n");
-        } else if (finish[0] != '\0' && strcmp(finish, "STOP") != 0) {
-            fprintf(stderr, "Warning: the response ended early: %s\n", finish);
+        } else if (strcmp(state.finish_reason, "STOP") != 0) {
+            fprintf(stderr, "Warning: the response ended early: %s\n", state.finish_reason);
         }
         break;
     }
-    response_text = file_read_tmp(&tmp_response);
-    if (response_text == NULL) {
-        response_text = strdup("");
+    if ((response_text = output_finish(&output)) == NULL) {
+        goto term;
     }
-    printf("%s\n", response_text);
     context_add_history(prompt_str, response_text, time(NULL));
     context_update();
     result = 0;
 term:
     free(response_text);
-    json_object_put(response);
+    json_object_put(state.parts);
     json_object_put(tools);
     json_object_put(contents);
+    sse_free(&parser);
+    output_free(&output);
     free(endpoint);
     google_exit();
     debug_return result;
+}
+
+/**
+ * @brief Handle one streamed chunk: print its text and collect its parts and finish reason.
+ */
+static int query_event(const char *event, const char *data, void *user_data) {
+    (void)event;
+    query_state_t *state = (query_state_t *)user_data;
+    json_object *chunk = NULL;
+    json_object *value = NULL;
+    json_object *candidates = NULL;
+    json_object *candidate = NULL;
+    json_object *content = NULL;
+    json_object *parts = NULL;
+    int result = 1;
+    chunk = json_tokener_parse(data);
+    if (!json_object_is_type(chunk, json_type_object)) {
+        fprintf(stderr, "Error parsing streamed response: %s\n", data);
+        goto term;
+    }
+    if (json_object_object_get_ex(chunk, "error", &value) && value != NULL) {
+        sse_print_error(data);
+        goto term;
+    }
+    if (json_object_object_get_ex(chunk, "promptFeedback", &value) && json_object_object_get_ex(value, "blockReason", &value) && value != NULL) {
+        snprintf(state->block_reason, sizeof(state->block_reason), "%s", json_object_get_string(value));
+    }
+    if (!json_object_object_get_ex(chunk, "candidates", &candidates) || (candidate = json_object_array_get_idx(candidates, 0)) == NULL) {
+        result = 0;
+        goto term;
+    }
+    if (json_object_object_get_ex(candidate, "content", &content) && json_object_object_get_ex(content, "parts", &parts) && json_object_is_type(parts, json_type_array)) {
+        for (size_t i = 0, n = json_object_array_length(parts); i < n; i++) {
+            json_object *part = json_object_array_get_idx(parts, i);
+            json_object *text = NULL;
+            json_object *thought = NULL;
+            /* Parts are kept as they arrived, so the model's turn can be sent back with its thought signatures. */
+            json_object_array_add(state->parts, json_object_get(part));
+            if (json_object_object_get_ex(part, "thought", &thought) && json_object_get_boolean(thought)) {
+                continue;
+            }
+            if (json_object_object_get_ex(part, "text", &text) && output_text(state->output, json_object_get_string(text))) {
+                goto term;
+            }
+        }
+    }
+    if (json_object_object_get_ex(candidate, "finishReason", &value) && value != NULL) {
+        snprintf(state->finish_reason, sizeof(state->finish_reason), "%s", json_object_get_string(value));
+    }
+    result = 0;
+term:
+    json_object_put(chunk);
+    return result;
 }
 
 /**

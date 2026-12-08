@@ -24,7 +24,9 @@
 #include "file.h"
 #include "function.h"
 #include "option.h"
+#include "output.h"
 #include "setting.h"
+#include "sse.h"
 
 static const char default_host[] = "https://api.anthropic.com";
 static const char api_query_endpoint[] = "/v1/messages";
@@ -42,6 +44,17 @@ typedef struct response_buffer_t {
     size_t len;
 } response_buffer_t;
 
+/** @brief What query_event() collects from a streamed response. */
+typedef struct query_state_t {
+    output_t *output;           // Where the response text goes.
+    json_object *content;       // The response's content blocks, put together from the stream.
+    char stop_reason[32];       // Why the model stopped, empty until message_delta says.
+    bool done;                  // The message_stop event arrived.
+} query_state_t;
+
+/** @brief Key under which a block's streamed tool input is collected until the block ends. Removed before the block is sent back. */
+static const char partial_input_key[] = "chewie_partial_input";
+
 static CURL *curl = NULL;
 static struct curl_slist *curl_headers = NULL;
 
@@ -55,10 +68,13 @@ static int get_embeddings(json_object *settings);
 static char *get_endpoint(const char *host, const char *endpoint);
 static option_t **get_options(void);
 static json_object *get_tools(json_object *options);
+static int append_field(json_object *obj, const char *key, const char *s);
 static json_object *perform_request(json_object *body, const char *endpoint);
 static int print_model_list(json_object *options);
 static int query(json_object *options);
+static int query_event(const char *event, const char *data, void *user_data);
 static json_object *query_get_history(void);
+static int setup_request(json_object *body, const char *endpoint);
 static int string_compare(const void *a, const void *b);
 static json_object *use_tools(json_object *content);
 static size_t write_callback(void *contents, size_t size, size_t nmemb, void *user_data);
@@ -220,21 +236,24 @@ static json_object *get_tools(json_object *options) {
  * @param endpoint Full URL.
  * @return The parsed response, which the caller must release, or NULL on error (the error has already been reported).
  */
-static json_object *perform_request(json_object *body, const char *endpoint) {
+/**
+ * @brief Set up a request: headers, body and URL. The caller sets the write callback.
+ * @param body The request body, or NULL for a GET.
+ * @param endpoint The URL.
+ * @return 0 on success, 1 on failure.
+ */
+static int setup_request(json_object *body, const char *endpoint) {
     debug_enter();
-    response_buffer_t buffer = { NULL, 0 };
-    json_object *response = NULL;
-    json_object *error = NULL;
     const char *token = getenv("ANTHROPIC_API_KEY");
     if (token == NULL) {
         fprintf(stderr, "Error: ANTHROPIC_API_KEY is not set\n");
-        debug_return NULL;
+        debug_return 1;
     }
     size_t auth_header_size = sizeof(auth_prefix) + strlen(token);
     char *auth_header = malloc(auth_header_size);
     if (auth_header == NULL) {
         fprintf(stderr, "Error allocating %zu bytes of memory for auth header\n", auth_header_size);
-        debug_return NULL;
+        debug_return 1;
     }
     snprintf(auth_header, auth_header_size, "%s%s", auth_prefix, token);
     curl_easy_reset(curl);
@@ -254,6 +273,17 @@ static json_object *perform_request(json_object *body, const char *endpoint) {
     }
     curl_easy_setopt(curl, CURLOPT_URL, endpoint);
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, curl_headers);
+    debug_return 0;
+}
+
+static json_object *perform_request(json_object *body, const char *endpoint) {
+    debug_enter();
+    response_buffer_t buffer = { NULL, 0 };
+    json_object *response = NULL;
+    json_object *error = NULL;
+    if (setup_request(body, endpoint)) {
+        debug_return NULL;
+    }
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_callback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, (void *)&buffer);
     CURLcode res = curl_easy_perform(curl);
@@ -344,15 +374,19 @@ static int query(json_object *options) {
     debug_enter();
     json_object *messages = NULL;
     json_object *tools = NULL;
-    json_object *response = NULL;
     json_object *json_obj = NULL;
-    FILE *tmp_response = NULL;
+    query_state_t state = { 0 };
+    output_t output;
+    sse_parser_t parser;
     char *response_text = NULL;
     const char *prompt_str = NULL;
     const char *host = default_host;
     const char *model = default_model;
     char *endpoint = NULL;
     int result = 1;
+    output_init(&output, options);
+    sse_init(&parser, NULL, NULL, NULL);
+    state.output = &output;
     if (anthropic_init()) {
         goto term;
     }
@@ -378,12 +412,17 @@ static int query(json_object *options) {
     tools = get_tools(options);
     while (1) {
         json_object *query_obj = json_object_new_object();
-        if (query_obj == NULL) {
+        state.content = json_object_new_array();
+        if (query_obj == NULL || state.content == NULL) {
+            json_object_put(query_obj);
             fprintf(stderr, "Error creating new JSON object\n");
             goto term;
         }
+        state.stop_reason[0] = '\0';
+        state.done = false;
         json_object_object_add(query_obj, "model", json_object_new_string(model));
         json_object_object_add(query_obj, "max_tokens", json_object_new_int(max_tokens));
+        json_object_object_add(query_obj, "stream", json_object_new_boolean(true));
         if (json_object_object_get_ex(options, SETTING_KEY_SYSTEM_PROMPT, &json_obj) && json_obj != NULL && json_object_get_string_len(json_obj) > 0) {
             json_object_object_add(query_obj, "system", json_object_get(json_obj));
         }
@@ -391,69 +430,191 @@ static int query(json_object *options) {
         if (tools != NULL) {
             json_object_object_add(query_obj, "tools", json_object_get(tools));
         }
-        /* query_obj owns the buffer curl posts from, so free it only after the request is done. */
-        response = perform_request(query_obj, endpoint);
+        if (setup_request(query_obj, endpoint)) {
+            json_object_put(query_obj);
+            goto term;
+        }
+        sse_free(&parser);
+        sse_init(&parser, curl, query_event, &state);
+        int r = sse_perform(&parser);
+        /* query_obj owns the buffer curl posted from, so free it only after the request is done. */
         json_object_put(query_obj);
-        if (response == NULL) {
+        if (r != 0) {
             goto term;
         }
-        json_object *content = NULL;
-        json_object *stop_reason = NULL;
-        if (!json_object_object_get_ex(response, "content", &content) || !json_object_is_type(content, json_type_array)) {
-            fprintf(stderr, "Error getting content from response\n");
+        if (!state.done) {
+            output_end_line();
+        fprintf(stderr, "Error: the response from %s ended before it was complete\n", host);
             goto term;
         }
-        json_object_object_get_ex(response, "stop_reason", &stop_reason);
-        const char *stop = stop_reason != NULL ? json_object_get_string(stop_reason) : "";
-        if (strcmp(stop, "tool_use") == 0) {
+        if (strcmp(state.stop_reason, "tool_use") == 0) {
             /* The assistant's turn, including its tool_use blocks, goes back to the model followed by the results. */
-            json_object *tool_results = use_tools(content);
+            json_object *tool_results = use_tools(state.content);
             if (tool_results == NULL) {
                 goto term;
             }
             json_object *assistant_obj = json_object_new_object();
             json_object_object_add(assistant_obj, "role", json_object_new_string("assistant"));
-            json_object_object_add(assistant_obj, "content", json_object_get(content));
+            json_object_object_add(assistant_obj, "content", json_object_get(state.content));
             json_object_array_add(messages, assistant_obj);
             json_object *user_obj = json_object_new_object();
             json_object_object_add(user_obj, "role", json_object_new_string("user"));
             json_object_object_add(user_obj, "content", tool_results);
             json_object_array_add(messages, user_obj);
-            json_object_put(response);
-            response = NULL;
+            json_object_put(state.content);
+            state.content = NULL;
+            output_next_turn(&output);
             continue;
         }
-        for (size_t i = 0, n = json_object_array_length(content); i < n; i++) {
-            json_object *block = json_object_array_get_idx(content, i);
-            json_object *type = NULL;
-            json_object *text = NULL;
-            if (json_object_object_get_ex(block, "type", &type) && strcmp(json_object_get_string(type), "text") == 0 && json_object_object_get_ex(block, "text", &text)) {
-                file_append_tmp(&tmp_response, json_object_get_string(text));
-            }
-        }
-        if (strcmp(stop, "max_tokens") == 0) {
+        if (strcmp(state.stop_reason, "max_tokens") == 0) {
             fprintf(stderr, "Warning: the response was cut off at %d tokens\n", max_tokens);
-        } else if (strcmp(stop, "refusal") == 0) {
+        } else if (strcmp(state.stop_reason, "refusal") == 0) {
             fprintf(stderr, "Warning: the model declined to respond\n");
         }
         break;
     }
-    response_text = file_read_tmp(&tmp_response);
-    if (response_text == NULL) {
-        response_text = strdup("");
+    if ((response_text = output_finish(&output)) == NULL) {
+        goto term;
     }
-    printf("%s\n", response_text);
     context_add_history(prompt_str, response_text, time(NULL));
     context_update();
     result = 0;
 term:
     free(response_text);
-    json_object_put(response);
+    json_object_put(state.content);
     json_object_put(tools);
     json_object_put(messages);
+    sse_free(&parser);
+    output_free(&output);
     free(endpoint);
     anthropic_exit();
     debug_return result;
+}
+
+/**
+ * @brief Append text to a string field of an object, creating the field if needed.
+ * @return 0 on success, 1 on failure.
+ */
+static int append_field(json_object *obj, const char *key, const char *s) {
+    json_object *field = NULL;
+    if (!json_object_object_get_ex(obj, key, &field) || !json_object_is_type(field, json_type_string)) {
+        json_object_object_add(obj, key, json_object_new_string(s));
+        return 0;
+    }
+    size_t old_len = (size_t)json_object_get_string_len(field);
+    size_t len = strlen(s);
+    char *n = malloc(old_len + len + 1);
+    if (n == NULL) {
+        fprintf(stderr, "Error allocating memory for API response\n");
+        return 1;
+    }
+    memcpy(n, json_object_get_string(field), old_len);
+    memcpy(n + old_len, s, len + 1);
+    int result = json_object_set_string(field, n) ? 0 : 1;
+    free(n);
+    return result;
+}
+
+/**
+ * @brief Handle one streamed event: print text as it arrives, and put the content blocks back together so a tool_use turn can be sent back to the model.
+ */
+static int query_event(const char *event, const char *data, void *user_data) {
+    query_state_t *state = (query_state_t *)user_data;
+    json_object *obj = NULL;
+    json_object *index_obj = NULL;
+    json_object *value = NULL;
+    json_object *block = NULL;
+    int result = 1;
+    if (strcmp(event, "ping") == 0) {
+        return 0;
+    }
+    obj = json_tokener_parse(data);
+    if (!json_object_is_type(obj, json_type_object)) {
+        fprintf(stderr, "Error parsing streamed response: %s\n", data);
+        goto term;
+    }
+    if (strcmp(event, "error") == 0) {
+        if (!sse_print_error(data)) {
+            output_end_line();
+            fprintf(stderr, "API error: %s\n", data);
+        }
+        goto term;
+    }
+    if (strcmp(event, "message_stop") == 0) {
+        state->done = true;
+    } else if (strcmp(event, "message_delta") == 0) {
+        json_object *delta = NULL;
+        if (json_object_object_get_ex(obj, "delta", &delta) && json_object_object_get_ex(delta, "stop_reason", &value) && value != NULL) {
+            snprintf(state->stop_reason, sizeof(state->stop_reason), "%s", json_object_get_string(value));
+        }
+    } else if (strncmp(event, "content_block_", 14) == 0) {
+        if (!json_object_object_get_ex(obj, "index", &index_obj) || json_object_get_int(index_obj) < 0) {
+            fprintf(stderr, "Error getting content block index: %s\n", data);
+            goto term;
+        }
+        size_t index = (size_t)json_object_get_int(index_obj);
+        if (strcmp(event, "content_block_start") == 0) {
+            if (!json_object_object_get_ex(obj, "content_block", &block) || !json_object_is_type(block, json_type_object)) {
+                fprintf(stderr, "Error getting content block: %s\n", data);
+                goto term;
+            }
+            /* The block outlives the event, so it gets its own reference. */
+            json_object_array_put_idx(state->content, index, json_object_get(block));
+            if (json_object_object_get_ex(block, "type", &value) && strcmp(json_object_get_string(value), "text") == 0 && json_object_object_get_ex(block, "text", &value) && output_text(state->output, json_object_get_string(value))) {
+                goto term;
+            }
+        } else if ((block = json_object_array_get_idx(state->content, index)) == NULL) {
+            fprintf(stderr, "Error: content block %zu was never started\n", index);
+            goto term;
+        } else if (strcmp(event, "content_block_delta") == 0) {
+            json_object *delta = NULL;
+            json_object *type = NULL;
+            if (!json_object_object_get_ex(obj, "delta", &delta) || !json_object_object_get_ex(delta, "type", &type)) {
+                fprintf(stderr, "Error getting content block delta: %s\n", data);
+                goto term;
+            }
+            const char *t = json_object_get_string(type);
+            if (strcmp(t, "text_delta") == 0 && json_object_object_get_ex(delta, "text", &value)) {
+                if (append_field(block, "text", json_object_get_string(value)) || output_text(state->output, json_object_get_string(value))) {
+                    goto term;
+                }
+            } else if (strcmp(t, "input_json_delta") == 0 && json_object_object_get_ex(delta, "partial_json", &value)) {
+                /* The tool input arrives as pieces of JSON text, kept on the block until it ends. */
+                if (append_field(block, partial_input_key, json_object_get_string(value))) {
+                    goto term;
+                }
+            } else if (strcmp(t, "thinking_delta") == 0 && json_object_object_get_ex(delta, "thinking", &value)) {
+                if (append_field(block, "thinking", json_object_get_string(value))) {
+                    goto term;
+                }
+            } else if (strcmp(t, "signature_delta") == 0 && json_object_object_get_ex(delta, "signature", &value)) {
+                if (append_field(block, "signature", json_object_get_string(value))) {
+                    goto term;
+                }
+            }
+        } else if (strcmp(event, "content_block_stop") == 0) {
+            json_object *type = NULL;
+            json_object *partial = NULL;
+            bool has_partial = json_object_object_get_ex(block, partial_input_key, &partial);
+            if (has_partial || (json_object_object_get_ex(block, "type", &type) && strcmp(json_object_get_string(type), "tool_use") == 0)) {
+                const char *s = has_partial ? json_object_get_string(partial) : "";
+                /* A tool with no parameters sends no input at all. */
+                json_object *input = s[0] != '\0' ? json_tokener_parse(s) : json_object_new_object();
+                if (!json_object_is_type(input, json_type_object)) {
+                    json_object_put(input);
+                    fprintf(stderr, "Error parsing tool input: %s\n", s);
+                    goto term;
+                }
+                json_object_object_add(block, "input", input);
+                json_object_object_del(block, partial_input_key);
+            }
+        }
+    }
+    /* message_start and unknown events need nothing. */
+    result = 0;
+term:
+    json_object_put(obj);
+    return result;
 }
 
 /**

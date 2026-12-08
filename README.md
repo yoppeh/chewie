@@ -91,11 +91,13 @@ set with the environment variable `CHEWIE_AI_PROVIDER`. Current valid values
 for "provider" are: `ollama`, `openai`, `anthropic`, `google`, `xai`,
 `deepseek` and `openrouter`. Use ? to list available providers.
 
-`b`
+`buf`
 
-Wait to receive entire API response before printing it. Normally, the API
-response is streamed, so that the response is output piece-by-piece as it
-arrives from the server.
+Wait to receive the entire API response before printing it. Normally, the
+response is streamed from every provider, so that it is output piece-by-piece
+as it arrives from the server. If the stream is cut off before the response is
+complete, chewie exits with an error and nothing is added to the context
+history.
 
 `ctx="context_filename"`
 

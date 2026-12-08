@@ -63,7 +63,7 @@ endif
 
 LIBS = -lcurl -ljson-c
 
-OBJS = main.o action.o anthropic.o api.o configure.o context.o file.o function.o google.o input.o ollama.o openai.o option.o
+OBJS = main.o action.o anthropic.o api.o configure.o context.o file.o function.o google.o input.o ollama.o openai.o option.o output.o sse.o
 
 .PHONY: all bear clean install uninstall
 
@@ -78,18 +78,20 @@ clean:
 	- rm -f *.o
 
 action.o : chewie.h action.h api.h configure.h context.h file.h setting.h
-anthropic.o : chewie.h action.h anthropic.h api.h context.h file.h function.h option.h setting.h
+anthropic.o : chewie.h action.h anthropic.h api.h context.h file.h function.h option.h output.h setting.h sse.h
 api.o : chewie.h anthropic.h api.h google.h ollama.h openai.h
 configure.o : chewie.h action.h api.h configure.h context.h file.h option.h
 context.o : chewie.h context.h file.h
 file.o : chewie.h file.h
 function.o : chewie.h function.h
-google.o : chewie.h action.h api.h context.h file.h function.h google.h option.h setting.h
+google.o : chewie.h action.h api.h context.h file.h function.h google.h option.h output.h setting.h sse.h
 input.o : chewie.h file.h input.h
 main.o : chewie.h action.h configure.h context.h file.h input.h ollama.h openai.h
 ollama.o : chewie.h api.h context.h file.h ollama.h setting.h
-openai.o : chewie.h api.h context.h file.h openai.h setting.h
+openai.o : chewie.h api.h context.h file.h openai.h output.h setting.h sse.h
 option.o : chewie.h api.h configure.h option.h setting.h
+output.o : chewie.h file.h output.h setting.h
+sse.o : chewie.h output.h sse.h
 
 chewie : $(OBJS)
 	$(CC) $(LDFLAGS) $^ $(LIBS) -o $@
