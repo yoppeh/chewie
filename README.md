@@ -22,13 +22,10 @@ Currently, [`ollama`](https://ollama.ai/),
 [`openrouter`](https://openrouter.ai/docs) and
 [`copilot`](https://docs.github.com/en/copilot) (GitHub Copilot) are supported as the AI
 provider. In the case of [`Ollama`](https://ollama.ai/), that API supports
-submitting the vectorized context along with the query. With
-[`OpenAI`](https://platform.openai.com/docs/overview), the chat history is sent
-back to the server with every query, and the same is true of all the other
-providers. `xai`, `deepseek`, `openrouter` and `copilot` use OpenAI's API, so they share
-the `openai` implementation with their own hosts, keys and default models. Many (most?) AI providers use OpenAI's API
-and the `openai` provider can be be used with those providers, with a manually
-supplied AI host and model.
+submitting the vectorized context along with the query. With the other providers,
+the chat history is sent back to the server as a json structure with every query. Many (most?) 
+AI providers, including llama.cpp, use OpenAI's API and the `openai` provider can be be used 
+with those providers, with a manually supplied AI host and model, so you can use chewie with them too.
 
 An example `Ollama` session using the `codellama:34b-instruct` model (the `-r`
 option resets the context, so it starts fresh):
