@@ -30,6 +30,7 @@
 #include "chewie.h"
 #include "action.h"
 #include "api.h"
+#include "config.h"
 #include "configure.h"
 #include "context.h"
 #include "file.h"
@@ -46,6 +47,7 @@ typedef struct option_ctx_t {
 } option_ctx_t;
 
 static int set_missing_aih(json_object *actions_obj, json_object *settings_obj);
+static int set_missing_buf(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_aip(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_ctx(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_fun(json_object *actions_obj, json_object *settings_obj);
@@ -53,6 +55,8 @@ static int set_missing_nok(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_mdl(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_qry(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_sys(json_object *actions_obj, json_object *settings_obj);
+static int set_missing_tlr(json_object *actions_obj, json_object *settings_obj);
+static const char *settings_provider(json_object *settings_obj);
 static int option_buffer_validate(copt_t *option, void *ctx);
 static int option_context_validate(copt_t *option, void *ctx);
 static int option_embedding_model_validate(copt_t *option, void *ctx);
@@ -134,12 +138,15 @@ int configure(json_object *actions_obj, json_object *settings_obj, int ac, char 
         debug("configure() parse_args() failed\n");
         debug_return(1);
     }
+    if (config_load()) {
+        debug_return(1);
+    }
     if (set_missing_ctx(actions_obj, settings_obj)) {
         debug("configure() set_missing_ctx() failed\n");
         debug_return(1);
     }
     /* The provider comes first, since the host and model defaults depend on it. */
-    if (set_missing_aip(actions_obj, settings_obj) || set_missing_nok(actions_obj, settings_obj) || set_missing_aih(actions_obj, settings_obj) || set_missing_fun(actions_obj, settings_obj) || set_missing_mdl(actions_obj, settings_obj) || set_missing_qry(actions_obj, settings_obj) || set_missing_sys(actions_obj, settings_obj)) {
+    if (set_missing_aip(actions_obj, settings_obj) || set_missing_nok(actions_obj, settings_obj) || set_missing_aih(actions_obj, settings_obj) || set_missing_fun(actions_obj, settings_obj) || set_missing_mdl(actions_obj, settings_obj) || set_missing_qry(actions_obj, settings_obj) || set_missing_sys(actions_obj, settings_obj) || set_missing_buf(actions_obj, settings_obj) || set_missing_tlr(actions_obj, settings_obj)) {
         debug_return(1);
     }
     const char *provider = json_object_get_string(json_object_object_get(settings_obj, SETTING_KEY_AI_PROVIDER));
@@ -177,6 +184,7 @@ int configure(json_object *actions_obj, json_object *settings_obj, int ac, char 
     }
     debug_indent_dec();
 #endif
+    config_free();
     debug_return(0);
 }
 
@@ -214,6 +222,7 @@ void configure_show_help(void) {
         short_form = NULL;
     }
     printf("An option that takes a VALUE can be given as --model=name or --model name, and -m=name, -m name or -mname. An optional [=VALUE] must follow an =, as in --query=text.\n");
+    printf("Defaults for these can be set in ~/.config/chewie/chewie.json.\n");
     debug_return();
 }
 
@@ -254,7 +263,7 @@ static int parse_args(json_object *actions_obj, json_object *settings_obj, int a
 }
 
 /**
- * @brief Settle --no-key, which is kept in the context with the host: given, it's saved; a host given without it clears it; otherwise the saved one applies.
+ * @brief Settle --no-key, which is kept in the context with the host: given, it's saved; a host given without it clears it; otherwise the saved one applies, or else the config file's.
  * Runs before set_missing_aih(), while a host in settings_obj can only have come from --host.
  */
 static int set_missing_nok(json_object *actions_obj, json_object *settings_obj) {
@@ -265,9 +274,19 @@ static int set_missing_nok(json_object *actions_obj, json_object *settings_obj) 
         json_object *value = json_object_new_boolean(given);
         context_set(SETTING_KEY_NO_KEY, value);
         json_object_put(value);
-    } else if (json_object_get_boolean(context_get(SETTING_KEY_NO_KEY))) {
-        debug("--no-key from the context\n");
-        json_object_object_add(settings_obj, SETTING_KEY_NO_KEY, json_object_new_boolean(true));
+    } else if (context_get(SETTING_KEY_NO_KEY) != NULL) {
+        if (json_object_get_boolean(context_get(SETTING_KEY_NO_KEY))) {
+            debug("--no-key from the context\n");
+            json_object_object_add(settings_obj, SETTING_KEY_NO_KEY, json_object_new_boolean(true));
+        }
+    } else {
+        /* Only for a provider that takes it, so a top-level "no-key" in the config doesn't break the others. */
+        const char *provider = settings_provider(settings_obj);
+        const api_interface_t *provider_interface = api_get_aip_interface(api_name_to_id(provider));
+        if (provider_interface != NULL && provider_interface->no_key && json_object_get_boolean(config_get(CONFIG_KEY_NO_KEY, provider))) {
+            debug("--no-key from the config file\n");
+            json_object_object_add(settings_obj, SETTING_KEY_NO_KEY, json_object_new_boolean(true));
+        }
     }
     debug_return(0);
 }
@@ -285,6 +304,9 @@ static int set_missing_aih(json_object *actions_obj, json_object *settings_obj) 
     const char *h = context_get_ai_host();
     if (h == NULL) {
         h = getenv(ENV_KEY_AI_HOST);
+    }
+    if (h == NULL) {
+        h = json_object_get_string(config_get(CONFIG_KEY_HOST, settings_provider(settings_obj)));
     }
     if (h != NULL) {
         host = strdup(h);
@@ -337,6 +359,10 @@ static int set_missing_aip(json_object *actions_obj, json_object *settings_obj) 
     if (a == NULL) {
         a = getenv(ENV_KEY_AI_PROVIDER);
     }
+    if (a == NULL) {
+        /* config_load() has checked that it's a valid provider. */
+        a = json_object_get_string(config_get(CONFIG_KEY_PROVIDER, NULL));
+    }
     if (a != NULL) {
         id = api_name_to_id(a);
         if (id == api_id_none) {
@@ -373,6 +399,14 @@ static int set_missing_ctx(json_object *actions_obj, json_object *settings_obj) 
             result = 0;
             goto term;
         }
+    }
+    const char *c = json_object_get_string(config_get(CONFIG_KEY_CONTEXT, NULL));
+    if (c != NULL) {
+        debug("setting context filename to %s from the config file\n", c);
+        context_fn = strdup(c);
+        json_object_object_add(settings_obj, SETTING_KEY_CONTEXT_FILENAME, json_object_new_string(c));
+        result = 0;
+        goto term;
     }
     const char *d = (char *)context_dir_default;
     const char *h = getenv("HOME");
@@ -430,6 +464,10 @@ static int set_missing_fun(json_object *actions_obj, json_object *settings_obj) 
         debug_return(0);
     }
     const char *f = context_get_function_filename();
+    if (f == NULL) {
+        /* Not saved in the context, so a change to the config file takes effect. */
+        f = json_object_get_string(config_get(CONFIG_KEY_FUNCTIONS, NULL));
+    }
     if (f != NULL) {
         json_object_object_add(settings_obj, SETTING_KEY_FUNCTION_FILE, json_object_new_string(f));
         json_object_object_add(actions_obj, ACTION_KEY_LOAD_FUNCTION_FILE, json_object_new_string(f));
@@ -451,6 +489,9 @@ static int set_missing_mdl(json_object *actions_obj, json_object *settings_obj) 
     debug("model in context file is %s\n", m);
     if (m == NULL) {
         m = getenv(ENV_KEY_MODEL);
+        if (m == NULL) {
+            m = json_object_get_string(config_get(CONFIG_KEY_MODEL, settings_provider(settings_obj)));
+        }
         if (m == NULL) {
             api_id_t id = api_id_default;
             if (json_object_object_get_ex(settings_obj, SETTING_KEY_AI_PROVIDER, &value)) {
@@ -503,6 +544,14 @@ static int set_missing_sys(json_object *actions_obj, json_object *settings_obj) 
         context_set_system_prompt(json_object_get_string(value));
         debug_return(0);
     }
+    if (context_get(SETTING_KEY_SYSTEM_PROMPT) == NULL) {
+        /* None saved in the context, not even an empty one from --system="", so the config file's applies. It isn't saved, so a change to the config file takes effect. */
+        const char *c = json_object_get_string(config_get(CONFIG_KEY_SYSTEM, settings_provider(settings_obj)));
+        if (c != NULL && c[0] != '\0') {
+            json_object_object_add(settings_obj, SETTING_KEY_SYSTEM_PROMPT, json_object_new_string(c));
+        }
+        debug_return(0);
+    }
     const char *s = context_get_system_prompt();
     if (s == NULL) {
          debug_return(0);
@@ -510,6 +559,33 @@ static int set_missing_sys(json_object *actions_obj, json_object *settings_obj) 
     json_object_object_add(settings_obj, SETTING_KEY_SYSTEM_PROMPT, json_object_new_string(s));
     free((void *)s);
     debug_return(0);
+}
+
+/** @brief Take --buffer from the config file when it isn't given. */
+static int set_missing_buf(json_object *actions_obj, json_object *settings_obj) {
+    (void)actions_obj;
+    debug_enter();
+    if (!json_object_object_get_ex(settings_obj, SETTING_KEY_BUFFERED, NULL) && json_object_get_boolean(config_get(CONFIG_KEY_BUFFER, NULL))) {
+        json_object_object_add(settings_obj, SETTING_KEY_BUFFERED, json_object_new_boolean(true));
+    }
+    debug_return(0);
+}
+
+/** @brief Take --tool-rounds from the config file when it isn't given. */
+static int set_missing_tlr(json_object *actions_obj, json_object *settings_obj) {
+    (void)actions_obj;
+    debug_enter();
+    json_object *value = config_get(CONFIG_KEY_TOOL_ROUNDS, NULL);
+    if (!json_object_object_get_ex(settings_obj, SETTING_KEY_MAX_TOOL_ROUNDS, NULL) && value != NULL) {
+        /* config_load() has checked that it's from 1 to INT_MAX. */
+        json_object_object_add(settings_obj, SETTING_KEY_MAX_TOOL_ROUNDS, json_object_new_int(json_object_get_int(value)));
+    }
+    debug_return(0);
+}
+
+/** @brief The provider settled by set_missing_aip(), or NULL before it runs. */
+static const char *settings_provider(json_object *settings_obj) {
+    return json_object_get_string(json_object_object_get(settings_obj, SETTING_KEY_AI_PROVIDER));
 }
 
 static int option_buffer_validate(copt_t *option, void *ctx) {

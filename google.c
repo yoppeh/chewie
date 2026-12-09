@@ -19,6 +19,7 @@
 #include "chewie.h"
 #include "action.h"
 #include "api.h"
+#include "config.h"
 #include "context.h"
 #include "file.h"
 #include "function.h"
@@ -667,7 +668,7 @@ static json_object *query_get_history(void) {
 }
 
 /**
- * @brief Settle the embedding model: --embedding-model, then the one saved in the context, then the default; and save it in the context.
+ * @brief Settle the embedding model: --embedding-model, then the one saved in the context, then the config file's, then the default; and save it in the context.
  */
 static int configure_provider(json_object *actions_obj, json_object *settings_obj) {
     (void)actions_obj;
@@ -680,6 +681,9 @@ static int configure_provider(json_object *actions_obj, json_object *settings_ob
     } else {
         if (google_obj != NULL && json_object_object_get_ex(google_obj, SETTING_KEY_EMBEDDING_MODEL, &value) && value != NULL) {
             m = json_object_get_string(value);
+        }
+        if (m == NULL) {
+            m = json_object_get_string(config_get(CONFIG_KEY_EMBEDDING_MODEL, ai_provider));
         }
         if (m == NULL) {
             m = default_embedding_model;

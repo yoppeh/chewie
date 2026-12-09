@@ -72,6 +72,16 @@ no value can be combined, so `-ru` is `-r -u`. The value of `--query` and
 without one, the text is read from stdin. Options can come in any order, and
 `--` ends them.
 
+Most settings can come from several places. The first one that gives a setting
+wins:
+
+1. The command line.
+2. The context file, which saves the provider, host, model, system prompt,
+   `--no-key`, functions file and embedding model from earlier queries.
+3. Environment variables, such as `CHEWIE_MODEL`.
+4. The configuration file, `~/.config/chewie/chewie.json`.
+5. chewie's built-in defaults.
+
 `-p`, `--provider=provider`
 
 Specifies the AI provider, this is the backend AI API to use. This can also be
@@ -249,7 +259,68 @@ need only `-b` or no options at all, since the provider, host, model and
 `--no-key` are saved in the context file. The same works for other servers with
 an OpenAI-compatible API, such as vLLM or LM Studio.
 
+## Configuration File
+
+Your own defaults go in `~/.config/chewie/chewie.json` (or
+`$XDG_CONFIG_HOME/chewie/chewie.json` when `XDG_CONFIG_HOME` is set). The file
+is optional. It holds a JSON object whose keys are the long option names:
+
+```json
+{
+    "provider": "anthropic",
+    "system": "You are a helpful assistant.",
+    "tool-rounds": 10,
+    "buffer": false,
+    "context": "~/.cache/chewie/default-context.json",
+    "functions": "~/lua/tools.lua",
+    "providers": {
+        "anthropic": { "model": "claude-opus-5-5" },
+        "openai": { "host": "http://localhost:8080", "no-key": true, "model": "llama" },
+        "google": { "embedding-model": "gemini-embedding-001" }
+    }
+}
+```
+
+| Key | Value | Same as |
+| --- | --- | --- |
+| `provider` | provider name | `--provider` |
+| `model` | model name | `--model` |
+| `host` | URL | `--host` |
+| `no-key` | `true` or `false` | `--no-key` |
+| `system` | text | `--system` |
+| `embedding-model` | model name | `--embedding-model` |
+| `context` | file path | `--context` |
+| `functions` | file path | `--functions` |
+| `tool-rounds` | whole number | `--tool-rounds` |
+| `buffer` | `true` or `false` | `--buffer` |
+| `providers` | object | |
+
+`providers` holds settings for each provider by name. A provider's own
+`model`, `host`, `no-key`, `system` or `embedding-model` wins over the same key
+at the top level, which applies to every provider. Since the model and host
+belong to a provider, it's best to set them there, so switching providers with
+`-p` picks up the right ones. A top-level `no-key` applies only to the
+providers that take it. A path that starts with `~/` is in your home directory.
+
+A setting in the file is used only when the command line, the context file and
+the environment don't give it (see "Options" above). The context file saves the
+provider, host, model and embedding model, so a change to those in the
+configuration file applies to new context files and after `--reset`. The
+system prompt and functions file aren't saved from the configuration file, so a
+change to them takes effect on the next query in any context file that doesn't
+have its own. `--system=""` saves an empty system prompt, which turns the
+configuration file's off for that context file. `buffer` can only turn
+buffering on.
+
+chewie stops with an error if the file isn't valid JSON or has an unknown key
+or a value of the wrong type, so a typo isn't silently ignored.
+
 ## Environment Variables
+
+`CHEWIE_CONFIG`
+
+The path/filename of the configuration file, in place of
+`~/.config/chewie/chewie.json`. Unlike the default, the file has to exist.
 
 `CHEWIE_AI_PROVIDER`
 

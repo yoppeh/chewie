@@ -19,6 +19,7 @@
 #include "chewie.h"
 #include "action.h"
 #include "api.h"
+#include "config.h"
 #include "context.h"
 #include "file.h"
 #include "function.h"
@@ -947,7 +948,7 @@ static void print_unparsed_response(const void *contents, size_t len) {
 }
 
 /**
- * @brief Settle a provider's embedding model: --embedding-model, then the one saved in the context, then the provider's default; and save it in the context.
+ * @brief Settle a provider's embedding model: --embedding-model, then the one saved in the context, then the config file's, then the provider's default; and save it in the context.
  * @param p The provider, whose settings are saved in the context under its name.
  */
 static int configure_embedding_model(const openai_provider_t *p, json_object *settings_obj) {
@@ -963,9 +964,12 @@ static int configure_embedding_model(const openai_provider_t *p, json_object *se
             m = json_object_get_string(value);
         }
         if (m == NULL) {
+            m = json_object_get_string(config_get(CONFIG_KEY_EMBEDDING_MODEL, p->name));
+        }
+        if (m == NULL) {
             m = p->default_embedding_model;
         }
-        debug("model in context file is %s\n", m);
+        debug("embedding model is %s\n", m);
         json_object_object_add(settings_obj, SETTING_KEY_EMBEDDING_MODEL, json_object_new_string(m));
     }
     if (openai_obj != NULL) {
