@@ -122,8 +122,12 @@ static char *get_endpoint(const char *host, const char *api_endpoint) {
     debug_return(endpoint);
 }
 
+/**
+ * @brief Print the model list, under a header naming the host, once the whole response has arrived.
+ * @param userdata The host.
+ */
 static size_t list_models_callback(char *ptr, size_t size, size_t nmemb, void *userdata) {
-    (void)userdata;
+    const char *host = userdata;
     debug_enter();
     size_t len = size * nmemb;
     size_t result = 0;
@@ -163,6 +167,7 @@ static size_t list_models_callback(char *ptr, size_t size, size_t nmemb, void *u
         model_list[i] = model_name;
     }
     qsort(model_list, model_count, sizeof(char *), string_compare);
+    printf("Models available at %s:\n", host);
     for (size_t i = 0; i < model_count; i++) {
         printf("    %s\n", model_list[i]);
     }
@@ -230,7 +235,8 @@ static int print_model_list(json_object *options) {
         goto term;
     }
     setup_curl(NULL, endpoint, list_models_callback);
-    printf("Models available at %s:\n", host);
+    /* The callback prints the header with the list, so nothing is printed if the request fails. */
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, (void *)host);
     res = curl_easy_perform(curl);
     if (res != CURLE_OK) {
         if (res != CURLE_WRITE_ERROR) {

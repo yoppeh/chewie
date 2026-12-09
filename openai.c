@@ -409,8 +409,8 @@ static int print_model_list(json_object *options) {
     if ((endpoint = get_endpoint(host, api_listmodels_endpoint)) == NULL) {
         goto term;
     }
-    setup_curl(NULL, endpoint, print_model_list_callback, NULL);
-    printf("Models available at %s:\n", host);
+    /* The callback prints the header with the list, so nothing is printed if the request fails. */
+    setup_curl(NULL, endpoint, print_model_list_callback, (void *)host);
     callback_stopped = false;
     res = curl_easy_perform(curl);
     if (res != CURLE_OK) {
@@ -426,8 +426,12 @@ term:
     debug_return(result);
 }
 
+/**
+ * @brief Print the model list, under a header naming the host, once the whole response has arrived.
+ * @param user_data The host.
+ */
 static size_t print_model_list_callback(void *contents, size_t size, size_t nmemb, void *user_data) {
-    (void)user_data;
+    const char *host = user_data;
     debug_enter();
     size_t len = size * nmemb;
     size_t result = 0;
@@ -445,6 +449,13 @@ static size_t print_model_list_callback(void *contents, size_t size, size_t nmem
     }
     if (!json_object_is_type(json_obj, json_type_object)) {
         print_unparsed_response(contents, len);
+        goto term;
+    }
+    json_object *error_obj = json_object_object_get(json_obj, "error");
+    if (error_obj != NULL) {
+        /* OpenAI sends {"error": {"message": ...}}; xAI sends {"error": "..."}. */
+        json_object *message_obj = json_object_is_type(error_obj, json_type_string) ? error_obj : json_object_object_get(error_obj, "message");
+        log_error(&logger, "API error: %s", message_obj != NULL ? json_object_get_string(message_obj) : json_object_to_json_string_ext(error_obj, JSON_C_TO_STRING_PLAIN));
         goto term;
     }
     json_object *data_obj = json_object_object_get(json_obj, "data");
@@ -469,6 +480,7 @@ static size_t print_model_list_callback(void *contents, size_t size, size_t nmem
         }
     }
     qsort(model_names, model_count, sizeof(char *), string_compare);
+    printf("Models available at %s:\n", host);
     for (size_t i = 0; i < model_count; i++) {
         printf("    %s\n", model_names[i]);
     }
