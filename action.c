@@ -21,12 +21,14 @@
 #include "file.h"
 #include "function.h"
 #include "input.h"
+#include "mcp.h"
 #include "setting.h"
 
 static action_result_t dump_query_history(json_object *settings, json_object *data);
 static action_result_t get_embeddings(json_object *settings, json_object *data);
 static action_result_t list_apis(json_object *settings, json_object *data);
 static action_result_t list_models(json_object *settings, json_object *data);
+static action_result_t list_tools(json_object *settings, json_object *data);
 static action_result_t load_function_file(json_object *settings, json_object *data);
 static action_result_t query(json_object *settings, json_object *data);
 static action_result_t show_help(json_object *settings, json_object *data);
@@ -49,6 +51,10 @@ static action_t action_list_apis = {
 static action_t action_list_models = {
     .name = ACTION_KEY_LIST_MODELS,
     .callback = list_models,
+};
+static action_t action_list_tools = {
+    .name = ACTION_KEY_LIST_TOOLS,
+    .callback = list_tools,
 };
 static action_t action_load_function_file = {
     .name = ACTION_KEY_LOAD_FUNCTION_FILE,
@@ -80,6 +86,7 @@ static action_t *action_templates[] = {
     &action_list_apis,
     &action_list_models,
     &action_load_function_file,
+    &action_list_tools,
     &action_reset_context,
     &action_dump_query_history,
     &action_update_context,
@@ -179,6 +186,16 @@ static action_result_t list_models(json_object *settings, json_object *data) {
     debug_return(ACTION_END);
 }
 
+static action_result_t list_tools(json_object *settings, json_object *data) {
+    (void)data;
+    debug_enter();
+    if (mcp_start(settings)) {
+        debug_return(ACTION_ERROR);
+    }
+    mcp_print_tools();
+    debug_return(ACTION_END);
+}
+
 static action_result_t query(json_object *settings, json_object *data) {
     (void)data;
     debug_enter();
@@ -191,6 +208,13 @@ static action_result_t query(json_object *settings, json_object *data) {
             json_object_object_add(settings, SETTING_KEY_PROMPT, json_object_new_string(query));
             free(query);
             query = NULL;
+        }
+    }
+    if (json_object_object_length(json_object_object_get(settings, SETTING_KEY_MCP_SERVERS)) > 0) {
+        if (!api_interface->tools) {
+            log_warn(&logger, "%s can't give the model tools, so the MCP servers aren't used", api_interface->get_api_name());
+        } else if (mcp_start(settings)) {
+            debug_return(ACTION_ERROR);
         }
     }
     if (api_interface->query(settings)) {

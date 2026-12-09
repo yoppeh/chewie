@@ -25,6 +25,7 @@
 #include "api.h"
 #include "config.h"
 #include "file.h"
+#include "mcp.h"
 
 /** @brief Where a key may appear: at the top level, in a provider's entry, or both. */
 typedef enum config_scope_t {
@@ -53,6 +54,7 @@ static const config_key_t config_keys[] = {
     {CONFIG_KEY_TOOL_ROUNDS, json_type_int, CONFIG_SCOPE_TOP, false},
     {CONFIG_KEY_EMBEDDING_MODEL, json_type_string, CONFIG_SCOPE_BOTH, false},
     {CONFIG_KEY_PROVIDERS, json_type_object, CONFIG_SCOPE_TOP, false},
+    {CONFIG_KEY_MCP, json_type_object, CONFIG_SCOPE_TOP, false},
 };
 
 static json_object *config_obj = NULL;
@@ -216,6 +218,16 @@ static int check_object(const char *fn, json_object *obj, const char *provider) 
         } else if (strcmp(key, CONFIG_KEY_EMBEDDING_MODEL) == 0 && iface != NULL && iface->configure == NULL) {
             log_error(&logger, "%s doesn't take an embedding model, in the config file \"%s\"", provider, fn);
             debug_return(1);
+        } else if (strcmp(key, CONFIG_KEY_MCP) == 0) {
+            /* Check the servers now, so a mistake is reported even on a run that doesn't use them. */
+            json_object *scratch = json_object_new_object();
+            char *source = join("the config file ", fn);
+            const int r = scratch != NULL && source != NULL ? mcp_servers_add(scratch, value, source) : 1;
+            json_object_put(scratch);
+            free(source);
+            if (r != 0) {
+                debug_return(1);
+            }
         } else if (strcmp(key, CONFIG_KEY_PROVIDERS) == 0) {
             json_object_object_foreach(value, name, entry) {
                 const api_id_t id = api_name_to_id(name);

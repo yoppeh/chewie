@@ -19,6 +19,7 @@
 #include "chewie.h"
 #include "file.h"
 #include "function.h"
+#include "mcp.h"
 #include "setting.h"
 
 static void function_exit(void);
@@ -30,10 +31,17 @@ int function_init(void) {
 }
 
 char *function_invoke(const char *name, json_object *args) {
-  (void)name;
-  (void)args;
   debug_enter();
+  if (mcp_has_tool(name)) {
+    debug_return(mcp_call_tool(name, args));
+  }
+  /* The model asked for a tool it wasn't given. Say so, rather than ending the query. */
   char *result = NULL;
+  const char *prefix = "Error: there is no tool named ";
+  if (name != NULL && (result = malloc(strlen(prefix) + strlen(name) + 1)) != NULL) {
+    strcpy(result, prefix);
+    strcat(result, name);
+  }
   debug("Function result: %s\n", result);
   debug_return(result);
 }

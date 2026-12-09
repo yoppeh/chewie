@@ -79,6 +79,7 @@ static size_t write_callback(void *contents, size_t size, size_t nmemb, void *us
 
 static api_interface_t anthropic_api_interface = {
     .get_actions = get_actions,
+    .tools = true,
     .get_default_host = get_default_host,
     .get_default_model = get_default_model,
     .get_embeddings = get_embeddings,

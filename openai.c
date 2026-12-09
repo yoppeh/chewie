@@ -182,6 +182,7 @@ static json_object *use_tool(json_object *tool_calls);
         .get_actions = get_actions, \
         .configure = configure_func, \
         .no_key = takes_no_key, \
+        .tools = true, \
         .get_default_host = id##_get_default_host, \
         .get_default_model = id##_get_default_model, \
         .get_embeddings = id##_get_embeddings, \

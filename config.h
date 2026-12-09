@@ -28,6 +28,7 @@
 #define CONFIG_KEY_CONTEXT          "context"
 #define CONFIG_KEY_EMBEDDING_MODEL  "embedding-model"
 #define CONFIG_KEY_FUNCTIONS        "functions"
+#define CONFIG_KEY_MCP              "mcp"
 #define CONFIG_KEY_HOST             "host"
 #define CONFIG_KEY_MODEL            "model"
 #define CONFIG_KEY_NO_KEY           "no-key"

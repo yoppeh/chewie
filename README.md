@@ -59,6 +59,11 @@ For `OpenAI`, function calling is supported. A Lua script can be imported and
 run with the `--functions` (`-f`) option. The Lua script can define functions that will be
 passed to the AI backend which can choose to call them or not.
 
+chewie can also give the model the tools of
+[MCP](https://modelcontextprotocol.io/) servers, the way Claude Code does, with
+`--mcp` or the `mcp` setting in the configuration file. See "MCP Servers"
+below.
+
 ## Options
 
 chewie has several options that can be used to tune its behavior. Every option
@@ -225,6 +230,19 @@ a list of acceptable values for `openai`. The defaults are
 for `copilot`. `anthropic`, `xai` and `deepseek` don't provide an embeddings
 API, so `--embeddings` and `--embedding-model` aren't available with them.
 
+`--mcp=servers`
+
+Give the model the tools of MCP servers. The value is a JSON object describing
+the servers, or the name of a file holding one, such as a project's `.mcp.json`
+(see "MCP Servers" below). `--mcp` can be given more than once, and a server
+given with it replaces one of the same name in the configuration file.
+`--mcp=""` leaves out the configuration file's servers, and any given before
+it. MCP servers aren't saved in the context file.
+
+`--list-tools`
+
+Start the MCP servers, list their tools and exit.
+
 `--list-providers`
 
 List the available AI providers and exit.
@@ -258,6 +276,65 @@ name is given, but naming it keeps the context file accurate. Follow-up queries
 need only `-b` or no options at all, since the provider, host, model and
 `--no-key` are saved in the context file. The same works for other servers with
 an OpenAI-compatible API, such as vLLM or LM Studio.
+
+### MCP Servers
+
+chewie is an MCP client: before a query, it starts or connects to each MCP
+server, lists its tools and gives them to the model, which can call them while
+it answers. Servers are described the way Claude Code and Claude Desktop
+describe them, as an object that maps each server's name to how it's reached,
+optionally wrapped in `"mcpServers"` as in a `.mcp.json` file:
+
+```json
+{
+    "mcpServers": {
+        "files": {
+            "command": "npx",
+            "args": ["-y", "@modelcontextprotocol/server-filesystem", "${HOME}/notes"]
+        },
+        "docs": {
+            "type": "http",
+            "url": "https://example.com/mcp",
+            "headers": { "Authorization": "Bearer ${DOCS_TOKEN}" }
+        }
+    }
+}
+```
+
+```bash
+chewie --mcp=.mcp.json -q="What's in my notes about the trip?"
+```
+
+| Key | Value |
+| --- | --- |
+| `type` | `stdio` (the default when there's a `command`) or `http` (the default when there's only a `url`) |
+| `command` | The program to run, for a `stdio` server. It's looked up in `PATH`. |
+| `args` | Array of arguments for `command`. |
+| `env` | Object of environment variables to set for `command`. |
+| `cwd` | The directory to run `command` in. |
+| `url` | The server's address, for an `http` server. |
+| `headers` | Object of HTTP headers to send to an `http` server, such as a token. |
+| `tools` | Array of tool names: only these of the server's tools are given to the model. |
+| `disabled` | `true` leaves the server out. |
+| `timeout` | Seconds to wait for each answer from the server. Without it, chewie waits up to 120 seconds for the server to start and as long as a tool takes. |
+
+`${VAR}` in any of these strings is replaced with the environment variable
+`VAR`, and `${VAR:-default}` with `default` when `VAR` isn't set or is empty,
+so tokens can stay out of the file. Other keys, such as those other programs
+add, are ignored.
+
+A `stdio` server is a program chewie runs, which talks MCP over its stdin and
+stdout; it's stopped when chewie exits. An `http` server uses MCP's Streamable
+HTTP transport. The older SSE transport isn't supported, and neither is
+signing in with OAuth, so a server that needs a token has to take it in
+`headers`.
+
+The model sees each tool as `mcp__server__tool`, such as `mcp__files__read_file`.
+`--list-tools` lists them. Each call counts toward `--tool-rounds`. Tools give
+the model text: images and audio a tool returns are left out. A server that
+won't start is reported and left out, and the query goes on without it. If a
+tool fails, or its server stops, the model is told and can carry on. Tools work
+with every provider except `ollama`.
 
 ## Configuration File
 
@@ -294,6 +371,7 @@ is optional. It holds a JSON object whose keys are the long option names:
 | `tool-rounds` | whole number | `--tool-rounds` |
 | `buffer` | `true` or `false` | `--buffer` |
 | `providers` | object | |
+| `mcp` | object | `--mcp` |
 
 `providers` holds settings for each provider by name. A provider's own
 `model`, `host`, `no-key`, `system` or `embedding-model` wins over the same key
@@ -301,6 +379,9 @@ at the top level, which applies to every provider. Since the model and host
 belong to a provider, it's best to set them there, so switching providers with
 `-p` picks up the right ones. A top-level `no-key` applies only to the
 providers that take it. A path that starts with `~/` is in your home directory.
+
+`mcp` holds MCP servers, in the same form as `--mcp` (see "MCP Servers"
+above). They're used on every query that doesn't give `--mcp=""`.
 
 A setting in the file is used only when the command line, the context file and
 the environment don't give it (see "Options" above). The context file saves the

@@ -34,6 +34,7 @@
 #include "configure.h"
 #include "context.h"
 #include "file.h"
+#include "mcp.h"
 #include "setting.h"
 #include "copt.h"
 
@@ -52,6 +53,7 @@ static int set_missing_aip(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_ctx(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_fun(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_nok(json_object *actions_obj, json_object *settings_obj);
+static int set_missing_mcp(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_mdl(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_qry(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_sys(json_object *actions_obj, json_object *settings_obj);
@@ -67,6 +69,8 @@ static int option_history_validate(copt_t *option, void *ctx);
 static int option_host_validate(copt_t *option, void *ctx);
 static int option_list_models_validate(copt_t *option, void *ctx);
 static int option_list_providers_validate(copt_t *option, void *ctx);
+static int option_list_tools_validate(copt_t *option, void *ctx);
+static int option_mcp_validate(copt_t *option, void *ctx);
 static int option_model_validate(copt_t *option, void *ctx);
 static int option_no_key_validate(copt_t *option, void *ctx);
 static int option_provider_validate(copt_t *option, void *ctx);
@@ -101,6 +105,8 @@ SHORT_LONG_OPTION(functions, "-f", "--functions", COPT_ARG_REQUIRED, "Load tool 
 SHORT_LONG_OPTION(tool_rounds, "-t", "--tool-rounds", COPT_ARG_REQUIRED, "Set the maximum number of rounds of tool calls in one query (default 20).")
 SHORT_LONG_OPTION(embeddings, "-e", "--embeddings", COPT_ARG_OPTIONAL, "Generate embeddings for the input text, given as --embeddings=text or read from stdin.")
 LONG_OPTION(embedding_model, "--embedding-model", COPT_ARG_REQUIRED, "Set the language model for embeddings (openai, openrouter, copilot and google).")
+LONG_OPTION(mcp, "--mcp", COPT_ARG_REQUIRED, "Give the model the tools of MCP servers, described in JSON or in a file such as .mcp.json. Can be given more than once; --mcp=\"\" leaves out the config file's servers.")
+LONG_OPTION(list_tools, "--list-tools", COPT_ARG_NONE, "List the MCP servers' tools.")
 LONG_OPTION(list_providers, "--list-providers", COPT_ARG_NONE, "List the available AI providers.")
 LONG_OPTION(list_models, "--list-models", COPT_ARG_NONE, "List the available language models.")
 SHORT_LONG_OPTION(help, "-h", "--help", COPT_ARG_NONE, "Print this help message.")
@@ -123,8 +129,10 @@ COPT_OPTIONS static copt_t *options[] = {
     &option_tool_rounds_short, &option_tool_rounds,
     &option_embeddings_short, &option_embeddings,
     &option_embedding_model,
+    &option_mcp,
     &option_list_providers,
     &option_list_models,
+    &option_list_tools,
     &option_help_short, &option_help,
     &option_version_short, &option_version,
 };
@@ -146,7 +154,7 @@ int configure(json_object *actions_obj, json_object *settings_obj, int ac, char 
         debug_return(1);
     }
     /* The provider comes first, since the host and model defaults depend on it. */
-    if (set_missing_aip(actions_obj, settings_obj) || set_missing_nok(actions_obj, settings_obj) || set_missing_aih(actions_obj, settings_obj) || set_missing_fun(actions_obj, settings_obj) || set_missing_mdl(actions_obj, settings_obj) || set_missing_qry(actions_obj, settings_obj) || set_missing_sys(actions_obj, settings_obj) || set_missing_buf(actions_obj, settings_obj) || set_missing_tlr(actions_obj, settings_obj)) {
+    if (set_missing_aip(actions_obj, settings_obj) || set_missing_nok(actions_obj, settings_obj) || set_missing_aih(actions_obj, settings_obj) || set_missing_fun(actions_obj, settings_obj) || set_missing_mdl(actions_obj, settings_obj) || set_missing_qry(actions_obj, settings_obj) || set_missing_sys(actions_obj, settings_obj) || set_missing_buf(actions_obj, settings_obj) || set_missing_tlr(actions_obj, settings_obj) || set_missing_mcp(actions_obj, settings_obj)) {
         debug_return(1);
     }
     const char *provider = json_object_get_string(json_object_object_get(settings_obj, SETTING_KEY_AI_PROVIDER));
@@ -532,6 +540,9 @@ static int set_missing_qry(json_object *actions_obj, json_object *settings_obj) 
     if (json_object_object_get_ex(actions_obj, ACTION_KEY_LIST_MODELS, &value)) {
         debug_return(0);
     }
+    if (json_object_object_get_ex(actions_obj, ACTION_KEY_LIST_TOOLS, &value)) {
+        debug_return(0);
+    }
     json_object_object_add(actions_obj, ACTION_KEY_QUERY, NULL);
     debug_return(0);
 }
@@ -580,6 +591,44 @@ static int set_missing_tlr(json_object *actions_obj, json_object *settings_obj) 
         /* config_load() has checked that it's from 1 to INT_MAX. */
         json_object_object_add(settings_obj, SETTING_KEY_MAX_TOOL_ROUNDS, json_object_new_int(json_object_get_int(value)));
     }
+    debug_return(0);
+}
+
+/** @brief Key under which --mcp collects its servers while the command line is parsed. */
+#define SETTING_KEY_MCP_GIVEN "mcp-given"
+/** @brief Set when --mcp="" leaves out the config file's servers. */
+#define SETTING_KEY_MCP_NONE "mcp-none"
+
+/**
+ * @brief Settle the MCP servers: the config file's, unless --mcp="" was given, with those given with --mcp added, replacing any of the same name.
+ * They aren't saved in the context, so they apply only to this run.
+ */
+static int set_missing_mcp(json_object *actions_obj, json_object *settings_obj) {
+    (void)actions_obj;
+    debug_enter();
+    json_object *servers = json_object_new_object();
+    json_object *given = NULL;
+    if (servers == NULL) {
+        log_error(&logger, "Error creating new JSON object");
+        debug_return(1);
+    }
+    json_object *config_servers = config_get(CONFIG_KEY_MCP, NULL);
+    if (config_servers != NULL && !json_object_object_get_ex(settings_obj, SETTING_KEY_MCP_NONE, NULL)) {
+        /* config_load() has checked them. */
+        if (mcp_servers_add(servers, config_servers, "the config file")) {
+            json_object_put(servers);
+            debug_return(1);
+        }
+    }
+    if (json_object_object_get_ex(settings_obj, SETTING_KEY_MCP_GIVEN, &given)) {
+        json_object_object_foreach(given, name, entry) {
+            json_object_object_add(servers, name, json_object_get(entry));
+        }
+    }
+    json_object_object_del(settings_obj, SETTING_KEY_MCP_GIVEN);
+    json_object_object_del(settings_obj, SETTING_KEY_MCP_NONE);
+    debug("MCP servers: %s\n", json_object_to_json_string(servers));
+    json_object_object_add(settings_obj, SETTING_KEY_MCP_SERVERS, servers);
     debug_return(0);
 }
 
@@ -676,6 +725,35 @@ static int option_list_providers_validate(copt_t *option, void *ctx) {
     debug_enter();
     json_object_object_add(c->actions_obj, ACTION_KEY_LIST_APIS, json_object_new_boolean(true));
     debug_return(0);
+}
+
+static int option_list_tools_validate(copt_t *option, void *ctx) {
+    (void)option;
+    option_ctx_t *c = ctx;
+    debug_enter();
+    json_object_object_add(c->actions_obj, ACTION_KEY_LIST_TOOLS, json_object_new_boolean(true));
+    debug_return(0);
+}
+
+static int option_mcp_validate(copt_t *option, void *ctx) {
+    option_ctx_t *c = ctx;
+    debug_enter();
+    json_object *given = NULL;
+    if (option->value[0] == '\0') {
+        /* --mcp="" drops the config file's servers and any given before it. */
+        json_object_object_add(c->settings_obj, SETTING_KEY_MCP_NONE, json_object_new_boolean(true));
+        json_object_object_del(c->settings_obj, SETTING_KEY_MCP_GIVEN);
+        debug_return(0);
+    }
+    if (!json_object_object_get_ex(c->settings_obj, SETTING_KEY_MCP_GIVEN, &given)) {
+        given = json_object_new_object();
+        if (given == NULL) {
+            log_error(&logger, "Error creating new JSON object");
+            debug_return(1);
+        }
+        json_object_object_add(c->settings_obj, SETTING_KEY_MCP_GIVEN, given);
+    }
+    debug_return(mcp_servers_add_text(given, option->value));
 }
 
 static int option_model_validate(copt_t *option, void *ctx) {

@@ -81,6 +81,7 @@ static size_t write_callback(void *contents, size_t size, size_t nmemb, void *us
 static api_interface_t google_api_interface = {
     .get_actions = get_actions,
     .configure = configure_provider,
+    .tools = true,
     .get_default_host = get_default_host,
     .get_default_model = get_default_model,
     .get_embeddings = get_embeddings,
@@ -231,7 +232,8 @@ static json_object *get_tools(json_object *options) {
             json_object_object_add(declaration, "description", json_object_get(value));
         }
         if (json_object_object_get_ex(function, "parameters", &value) && value != NULL) {
-            json_object_object_add(declaration, "parameters", json_object_get(value));
+            /* "parameters" takes only a subset of OpenAPI schemas; tools from MCP servers use full JSON Schema. */
+            json_object_object_add(declaration, "parametersJsonSchema", json_object_get(value));
         }
         json_object_array_add(declarations, declaration);
     }
