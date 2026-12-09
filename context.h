@@ -71,8 +71,6 @@ extern json_object *context_get(const char *field);
 extern const char *context_get_ai_host(void);
 /** @brief Gwt the AI provider from the context. */
 extern const char *context_get_ai_provider(void);
-/** @brief Get the function filename from the context. */
-extern const char *context_get_function_filename(void);
 /** @brief Get the model from the contest. */
 extern const char *context_get_model(void);
 /** @brief Get the system prompt from the context. */
@@ -91,8 +89,6 @@ extern int context_set(const char *field, json_object *obj);
 extern int context_set_ai_host(const char *s);
 /** @brief Set the AI provider in the context file. */
 extern int context_set_ai_provider(const char *s);
-/** @brief Set the fimction filename in the context file. */
-extern int context_set_function_filename(const char *s);
 /** @brief Set the model in the context file. */
 extern int context_set_model(const char *s);
 /** @brief Set the system prompt in the context file. */

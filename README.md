@@ -55,14 +55,12 @@ As you can see, `Ollama` remembered what the conversation was about. As a side
 note, there are other language models provided for `Ollama` that did show the
 full prologue text ;).
 
-For `OpenAI`, function calling is supported. A Lua script can be imported and
-run with the `--functions` (`-f`) option. The Lua script can define functions that will be
-passed to the AI backend which can choose to call them or not.
-
-chewie can also give the model the tools of
-[MCP](https://modelcontextprotocol.io/) servers, the way Claude Code does, with
-`--mcp` or the `mcp` setting in the configuration file. See "MCP Servers"
-below.
+The model can be given tools, which it can choose to call while it answers.
+A function, given with `--function` (`-f`), is a command for chewie to run,
+such as `date` or a script; see "Functions" below. chewie can also give the
+model the tools of [MCP](https://modelcontextprotocol.io/) servers, the way
+Claude Code does, with `--mcp`; see "MCP Servers" below. Tools work with every
+provider except `ollama`.
 
 ## Options
 
@@ -82,7 +80,7 @@ wins:
 
 1. The command line.
 2. The context file, which saves the provider, host, model, system prompt,
-   `--no-key`, functions file and embedding model from earlier queries.
+   `--no-key` and embedding model from earlier queries.
 3. Environment variables, such as `CHEWIE_MODEL`.
 4. The configuration file, `~/.config/chewie/chewie.json`.
 5. chewie's built-in defaults.
@@ -194,10 +192,14 @@ as it arrives from the server. If the stream is cut off before the response is
 complete, chewie exits with an error and nothing is added to the context
 history.
 
-`-f`, `--functions=lua_file`
+`-f`, `--function=functions`
 
-Imports the specified Lua file and runs the Lua code in it. See the included
-`test.lua` file for an example.
+Give the model commands to run as tools. The value is a JSON object describing
+the functions, or the name of a file holding one (see "Functions" below).
+`--function` can be given more than once, and a function given with it
+replaces one of the same name in the configuration file. `--function=""`
+leaves out the configuration file's functions, and any given before it.
+Functions aren't saved in the context file.
 
 `-t`, `--tool-rounds=n`
 
@@ -241,7 +243,7 @@ it. MCP servers aren't saved in the context file.
 
 `--list-tools`
 
-Start the MCP servers, list their tools and exit.
+List the functions, start the MCP servers, list their tools and exit.
 
 `--list-providers`
 
@@ -276,6 +278,79 @@ name is given, but naming it keeps the context file accurate. Follow-up queries
 need only `-b` or no options at all, since the provider, host, model and
 `--no-key` are saved in the context file. The same works for other servers with
 an OpenAI-compatible API, such as vLLM or LM Studio.
+
+### Functions
+
+A function is a command the model can run, described in JSON. chewie runs it
+once for each call and gives the model what it prints:
+
+```json
+{
+    "gettime": {
+        "description": "Return the current date and time.",
+        "command": "date"
+    },
+    "getenv": {
+        "description": "Return the value of an environment variable.",
+        "parameters": { "varname": { "type": "string", "description": "The variable to read" } },
+        "command": "printenv",
+        "args": ["{varname}"]
+    },
+    "readfile": {
+        "description": "Return a file's contents, or only its first lines.",
+        "parameters": {
+            "path": { "description": "The file" },
+            "lines": { "type": "integer", "description": "How many lines", "required": false }
+        },
+        "command": "head",
+        "args": ["-n{lines}", "{path}"]
+    },
+    "reverse": {
+        "description": "Reverse a piece of text.",
+        "parameters": { "text": { "description": "The text to reverse" } },
+        "command": "python3",
+        "args": ["-c", "import json, sys; print(json.load(sys.stdin)['text'][::-1])"]
+    }
+}
+```
+
+```bash
+chewie --function=~/tools.json -q="What year is it?"
+```
+
+| Key | Value |
+| --- | --- |
+| `description` | What the function does, for the model. A good one matters: it's all the model knows about when to call it. |
+| `parameters` | Object of the values the model gives, by name. Each holds a `type` (`string` when left out, or `integer`, `number`, `boolean`, `array` or `object`), a `description`, and `"required": false` if the model may leave it out. Other JSON Schema keys, such as `enum`, are passed on to the model. |
+| `command` | The program to run, looked up in `PATH`. A leading `~/` stands for your home directory. |
+| `args` | Array of arguments for `command`. |
+| `env` | Object of environment variables to set for `command`. |
+| `cwd` | The directory to run `command` in. |
+| `timeout` | Seconds the command may run before it's stopped. The default is 60. |
+
+The model's values reach the command in two ways:
+
+- `{name}` in an argument, where `name` is one of the parameters, is replaced
+  with the model's value, inside that one argument: `"{path}"` and
+  `"--file={path}"` both work. A string goes in as it is, and any other value
+  as JSON. Braces around anything that isn't a parameter are left alone, so
+  `["{print $1}"]` reaches `awk` unchanged. An argument holding an optional
+  parameter the model left out is left out whole, so keep an optional value
+  in one argument with its flag: `readfile` above runs `head -n5 file`, or
+  just `head file` when the model gives no `lines`.
+- All the values go to the command's stdin as one JSON object, such as
+  `{"text": "hello"}`, for a script to read, as `reverse` does.
+
+The command runs directly, not through a shell, so a value can't add arguments
+or commands: whatever the model sends, `printenv` gets exactly one argument.
+That holds only as far as the function allows, though. A function such as
+`"command": "bash", "args": ["-c", "{script}"]` hands the model a shell, and
+it can then run anything you can.
+
+What the command prints on stdout goes to the model, up to 256 KB. If it
+exits with an error, the model is told, along with the end of what it printed
+on stderr, and it can carry on. Function names may hold only letters, digits,
+`_` and `-`, up to 64 of them.
 
 ### MCP Servers
 
@@ -349,7 +424,9 @@ is optional. It holds a JSON object whose keys are the long option names:
     "tool-rounds": 10,
     "buffer": false,
     "context": "~/.cache/chewie/default-context.json",
-    "functions": "~/lua/tools.lua",
+    "functions": {
+        "gettime": { "description": "Return the current date and time.", "command": "date" }
+    },
     "providers": {
         "anthropic": { "model": "claude-opus-5-5" },
         "openai": { "host": "http://localhost:8080", "no-key": true, "model": "llama" },
@@ -367,7 +444,7 @@ is optional. It holds a JSON object whose keys are the long option names:
 | `system` | text | `--system` |
 | `embedding-model` | model name | `--embedding-model` |
 | `context` | file path | `--context` |
-| `functions` | file path | `--functions` |
+| `functions` | object | `--function` |
 | `tool-rounds` | whole number | `--tool-rounds` |
 | `buffer` | `true` or `false` | `--buffer` |
 | `providers` | object | |
@@ -380,16 +457,16 @@ belong to a provider, it's best to set them there, so switching providers with
 `-p` picks up the right ones. A top-level `no-key` applies only to the
 providers that take it. A path that starts with `~/` is in your home directory.
 
-`mcp` holds MCP servers, in the same form as `--mcp` (see "MCP Servers"
-above). They're used on every query that doesn't give `--mcp=""`.
+`functions` and `mcp` hold functions and MCP servers, in the same form as
+`--function` and `--mcp` (see "Functions" and "MCP Servers" above). They're
+used on every query that doesn't give `--function=""` or `--mcp=""`.
 
 A setting in the file is used only when the command line, the context file and
 the environment don't give it (see "Options" above). The context file saves the
 provider, host, model and embedding model, so a change to those in the
 configuration file applies to new context files and after `--reset`. The
-system prompt and functions file aren't saved from the configuration file, so a
-change to them takes effect on the next query in any context file that doesn't
-have its own. `--system=""` saves an empty system prompt, which turns the
+system prompt isn't saved from the configuration file, so a change to it takes
+effect on the next query in any context file that doesn't have its own. `--system=""` saves an empty system prompt, which turns the
 configuration file's off for that context file. `buffer` can only turn
 buffering on.
 

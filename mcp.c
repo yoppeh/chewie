@@ -323,11 +323,10 @@ char *mcp_call_tool(const char *name, json_object *args) {
     debug_return(text);
 }
 
-void mcp_print_tools(void) {
+size_t mcp_print_tools(void) {
     debug_enter();
     if (tool_count == 0) {
-        printf("No MCP tools.\n");
-        debug_return();
+        debug_return(0);
     }
     printf("MCP tools:\n");
     for (size_t i = 0; i < tool_count; i++) {
@@ -336,7 +335,7 @@ void mcp_print_tools(void) {
         const size_t len = strcspn(d, "\n");
         printf("    %s%s%.*s\n", tools[i].exposed, len > 0 ? " - " : "", (int)len, d);
     }
-    debug_return();
+    debug_return(tool_count);
 }
 
 void mcp_stop(void) {

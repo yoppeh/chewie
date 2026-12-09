@@ -28,6 +28,7 @@
 #define CONTEXT_KEY_AI_PROVIDER         "ai-provider"
 #define CONTEXT_KEY_MODEL               "model"
 #define CONTEXT_KEY_CONTEXT_FILENAME    "context-filename"
+/** @brief The Lua file older versions saved, removed when a context is loaded. */
 #define CONTEXT_KEY_FUNCTION_FILENAME   "function-filename"
 #define CONTEXT_KEY_RESPONSE            "response"
 #define CONTEXT_KEY_HISTORY             "history"
@@ -111,6 +112,7 @@ int context_load(const char *fn) {
         context_fn = strdup(fn);
         result = read_context_file(fn, &context_obj);
         if (context_obj != NULL) {
+            json_object_object_del(context_obj, CONTEXT_KEY_FUNCTION_FILENAME);
             debug_return(result);
         }
     }
@@ -231,21 +233,6 @@ term:
     debug_return(ai_provider);
 }
 
-const char *context_get_function_filename(void) {
-    debug_enter();
-    json_object *fn_obj = NULL;
-    const char *fn = NULL;
-    if (context_obj == NULL) {
-        goto term;
-    }
-    if (!json_object_object_get_ex(context_obj, CONTEXT_KEY_FUNCTION_FILENAME, &fn_obj)) {
-        goto term;
-    }
-    fn = json_object_get_string(fn_obj);
-term:
-    debug_return(fn);
-}
-
 const char *context_get_model(void) {
     debug_enter();
     json_object *model_obj = NULL;
@@ -354,23 +341,6 @@ int context_set_ai_provider(const char *s) {
         goto term;
     }
     json_object_object_add(context_obj, CONTEXT_KEY_AI_PROVIDER, ai_provider_obj);
-    result = 0;
-term:
-    debug_return(result);
-}
-
-int context_set_function_filename(const char *s) {
-    debug_enter();
-    json_object *fn_obj = NULL;
-    int result = 1;
-    if (context_obj == NULL) {
-        goto term;
-    }
-    fn_obj = json_object_new_string(s);
-    if (fn_obj == NULL) {
-        goto term;
-    }
-    json_object_object_add(context_obj, CONTEXT_KEY_FUNCTION_FILENAME, fn_obj);
     result = 0;
 term:
     debug_return(result);

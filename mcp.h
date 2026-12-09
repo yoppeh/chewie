@@ -24,6 +24,7 @@
 #define _MCP_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
 #include <json-c/json_object.h>
 
@@ -71,8 +72,9 @@ extern char *mcp_call_tool(const char *name, json_object *args);
 
 /**
  * @brief Print the MCP tools, one per line with its description, as for --list-tools.
+ * @return The number of tools printed.
  */
-extern void mcp_print_tools(void);
+extern size_t mcp_print_tools(void);
 
 /**
  * @brief Stop the servers. Also run when chewie exits.

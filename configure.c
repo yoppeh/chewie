@@ -34,6 +34,7 @@
 #include "configure.h"
 #include "context.h"
 #include "file.h"
+#include "function.h"
 #include "mcp.h"
 #include "setting.h"
 #include "copt.h"
@@ -51,9 +52,8 @@ static int set_missing_aih(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_buf(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_aip(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_ctx(json_object *actions_obj, json_object *settings_obj);
-static int set_missing_fun(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_nok(json_object *actions_obj, json_object *settings_obj);
-static int set_missing_mcp(json_object *actions_obj, json_object *settings_obj);
+static int set_missing_tools(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_mdl(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_qry(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_sys(json_object *actions_obj, json_object *settings_obj);
@@ -63,7 +63,7 @@ static int option_buffer_validate(copt_t *option, void *ctx);
 static int option_context_validate(copt_t *option, void *ctx);
 static int option_embedding_model_validate(copt_t *option, void *ctx);
 static int option_embeddings_validate(copt_t *option, void *ctx);
-static int option_functions_validate(copt_t *option, void *ctx);
+static int option_function_validate(copt_t *option, void *ctx);
 static int option_help_validate(copt_t *option, void *ctx);
 static int option_history_validate(copt_t *option, void *ctx);
 static int option_host_validate(copt_t *option, void *ctx);
@@ -101,7 +101,7 @@ SHORT_LONG_OPTION(reset, "-r", "--reset", COPT_ARG_NONE, "Reset the context file
 SHORT_LONG_OPTION(update, "-u", "--update", COPT_ARG_NONE, "Update the context file and exit.")
 LONG_OPTION(history, "--history", COPT_ARG_NONE, "Print the query/response history.")
 SHORT_LONG_OPTION(buffer, "-b", "--buffer", COPT_ARG_NONE, "Buffer the response instead of printing it as it comes in.")
-SHORT_LONG_OPTION(functions, "-f", "--functions", COPT_ARG_REQUIRED, "Load tool functions from a Lua file.")
+SHORT_LONG_OPTION(function, "-f", "--function", COPT_ARG_REQUIRED, "Give the model commands to run as tools, described in JSON or in a file. Can be given more than once; --function=\"\" leaves out the config file's functions.")
 SHORT_LONG_OPTION(tool_rounds, "-t", "--tool-rounds", COPT_ARG_REQUIRED, "Set the maximum number of rounds of tool calls in one query (default 20).")
 SHORT_LONG_OPTION(embeddings, "-e", "--embeddings", COPT_ARG_OPTIONAL, "Generate embeddings for the input text, given as --embeddings=text or read from stdin.")
 LONG_OPTION(embedding_model, "--embedding-model", COPT_ARG_REQUIRED, "Set the language model for embeddings (openai, openrouter, copilot and google).")
@@ -125,7 +125,7 @@ COPT_OPTIONS static copt_t *options[] = {
     &option_update_short, &option_update,
     &option_history,
     &option_buffer_short, &option_buffer,
-    &option_functions_short, &option_functions,
+    &option_function_short, &option_function,
     &option_tool_rounds_short, &option_tool_rounds,
     &option_embeddings_short, &option_embeddings,
     &option_embedding_model,
@@ -154,7 +154,7 @@ int configure(json_object *actions_obj, json_object *settings_obj, int ac, char 
         debug_return(1);
     }
     /* The provider comes first, since the host and model defaults depend on it. */
-    if (set_missing_aip(actions_obj, settings_obj) || set_missing_nok(actions_obj, settings_obj) || set_missing_aih(actions_obj, settings_obj) || set_missing_fun(actions_obj, settings_obj) || set_missing_mdl(actions_obj, settings_obj) || set_missing_qry(actions_obj, settings_obj) || set_missing_sys(actions_obj, settings_obj) || set_missing_buf(actions_obj, settings_obj) || set_missing_tlr(actions_obj, settings_obj) || set_missing_mcp(actions_obj, settings_obj)) {
+    if (set_missing_aip(actions_obj, settings_obj) || set_missing_nok(actions_obj, settings_obj) || set_missing_aih(actions_obj, settings_obj) || set_missing_mdl(actions_obj, settings_obj) || set_missing_qry(actions_obj, settings_obj) || set_missing_sys(actions_obj, settings_obj) || set_missing_buf(actions_obj, settings_obj) || set_missing_tlr(actions_obj, settings_obj) || set_missing_tools(actions_obj, settings_obj)) {
         debug_return(1);
     }
     const char *provider = json_object_get_string(json_object_object_get(settings_obj, SETTING_KEY_AI_PROVIDER));
@@ -458,31 +458,6 @@ term:
     debug_return(result);
 }
 
-static int set_missing_fun(json_object *actions_obj, json_object *settings_obj) {
-    debug_enter();
-    json_object *value = NULL;
-    /* --functions on the command line wins over the file saved in the context. This runs after the context is loaded, so it's also where --functions gets saved. */
-    if (json_object_object_get_ex(settings_obj, SETTING_KEY_FUNCTION_FILE, &value) && value != NULL) {
-        const char *fn = json_object_get_string(value);
-        if (context_set_function_filename(fn)) {
-            debug_return(1);
-        }
-        json_object_object_add(actions_obj, ACTION_KEY_LOAD_FUNCTION_FILE, json_object_new_string(fn));
-        debug("function file is set to %s\n", fn);
-        debug_return(0);
-    }
-    const char *f = context_get_function_filename();
-    if (f == NULL) {
-        /* Not saved in the context, so a change to the config file takes effect. */
-        f = json_object_get_string(config_get(CONFIG_KEY_FUNCTIONS, NULL));
-    }
-    if (f != NULL) {
-        json_object_object_add(settings_obj, SETTING_KEY_FUNCTION_FILE, json_object_new_string(f));
-        json_object_object_add(actions_obj, ACTION_KEY_LOAD_FUNCTION_FILE, json_object_new_string(f));
-    }
-    debug_return(0);
-}
-
 static int set_missing_mdl(json_object *actions_obj, json_object *settings_obj) {
     (void)actions_obj;
     debug_enter();
@@ -594,42 +569,79 @@ static int set_missing_tlr(json_object *actions_obj, json_object *settings_obj) 
     debug_return(0);
 }
 
-/** @brief Key under which --mcp collects its servers while the command line is parsed. */
+/** @brief Keys under which --function and --mcp collect what they give while the command line is parsed. */
+#define SETTING_KEY_FUNCTIONS_GIVEN "functions-given"
 #define SETTING_KEY_MCP_GIVEN "mcp-given"
-/** @brief Set when --mcp="" leaves out the config file's servers. */
+/** @brief Set when --function="" or --mcp="" leaves out the config file's. */
+#define SETTING_KEY_FUNCTIONS_NONE "functions-none"
 #define SETTING_KEY_MCP_NONE "mcp-none"
 
+/** @brief Checks a set of functions or MCP servers and adds them to an object, as function_add() and mcp_servers_add() do. */
+typedef int (*add_func_t)(json_object *to, json_object *value, const char *source);
+/** @brief Reads --function's or --mcp's value and adds what it gives, as function_add_text() and mcp_servers_add_text() do. */
+typedef int (*add_text_func_t)(json_object *to, const char *value);
+
 /**
- * @brief Settle the MCP servers: the config file's, unless --mcp="" was given, with those given with --mcp added, replacing any of the same name.
+ * @brief Settle the functions or the MCP servers: the config file's, unless the option was given as "", with those given with the option added, replacing any of the same name.
  * They aren't saved in the context, so they apply only to this run.
  */
-static int set_missing_mcp(json_object *actions_obj, json_object *settings_obj) {
+static int settle_named(json_object *settings_obj, const char *setting_key, const char *given_key, const char *none_key, const char *config_key, add_func_t add) {
+    json_object *all = json_object_new_object();
+    json_object *given = NULL;
+    if (all == NULL) {
+        log_error(&logger, "Error creating new JSON object");
+        return 1;
+    }
+    json_object *from_config = config_get(config_key, NULL);
+    if (from_config != NULL && !json_object_object_get_ex(settings_obj, none_key, NULL)) {
+        /* config_load() has checked them. */
+        if (add(all, from_config, "the config file")) {
+            json_object_put(all);
+            return 1;
+        }
+    }
+    if (json_object_object_get_ex(settings_obj, given_key, &given)) {
+        json_object_object_foreach(given, name, entry) {
+            json_object_object_add(all, name, json_object_get(entry));
+        }
+    }
+    json_object_object_del(settings_obj, given_key);
+    json_object_object_del(settings_obj, none_key);
+    debug("%s: %s\n", setting_key, json_object_to_json_string(all));
+    json_object_object_add(settings_obj, setting_key, all);
+    return 0;
+}
+
+/** @brief Settle the functions and the MCP servers. */
+static int set_missing_tools(json_object *actions_obj, json_object *settings_obj) {
     (void)actions_obj;
     debug_enter();
-    json_object *servers = json_object_new_object();
-    json_object *given = NULL;
-    if (servers == NULL) {
-        log_error(&logger, "Error creating new JSON object");
+    if (settle_named(settings_obj, SETTING_KEY_FUNCTIONS, SETTING_KEY_FUNCTIONS_GIVEN, SETTING_KEY_FUNCTIONS_NONE, CONFIG_KEY_FUNCTIONS, function_add) || settle_named(settings_obj, SETTING_KEY_MCP_SERVERS, SETTING_KEY_MCP_GIVEN, SETTING_KEY_MCP_NONE, CONFIG_KEY_MCP, mcp_servers_add)) {
         debug_return(1);
     }
-    json_object *config_servers = config_get(CONFIG_KEY_MCP, NULL);
-    if (config_servers != NULL && !json_object_object_get_ex(settings_obj, SETTING_KEY_MCP_NONE, NULL)) {
-        /* config_load() has checked them. */
-        if (mcp_servers_add(servers, config_servers, "the config file")) {
-            json_object_put(servers);
-            debug_return(1);
-        }
-    }
-    if (json_object_object_get_ex(settings_obj, SETTING_KEY_MCP_GIVEN, &given)) {
-        json_object_object_foreach(given, name, entry) {
-            json_object_object_add(servers, name, json_object_get(entry));
-        }
-    }
-    json_object_object_del(settings_obj, SETTING_KEY_MCP_GIVEN);
-    json_object_object_del(settings_obj, SETTING_KEY_MCP_NONE);
-    debug("MCP servers: %s\n", json_object_to_json_string(servers));
-    json_object_object_add(settings_obj, SETTING_KEY_MCP_SERVERS, servers);
     debug_return(0);
+}
+
+/**
+ * @brief Take one --function or --mcp: "" leaves out the config file's and any given before it; anything else is added.
+ * @return 0 on success, 1 after reporting a problem.
+ */
+static int take_named(json_object *settings_obj, const char *value, const char *given_key, const char *none_key, add_text_func_t add_text) {
+    json_object *given = NULL;
+    if (value[0] == '\0') {
+        json_object_object_add(settings_obj, none_key, json_object_new_boolean(true));
+        json_object_object_del(settings_obj, given_key);
+        return 0;
+    }
+    if (!json_object_object_get_ex(settings_obj, given_key, &given)) {
+        given = json_object_new_object();
+        if (given == NULL) {
+            log_error(&logger, "Error creating new JSON object");
+            return 1;
+        }
+        json_object_object_add(settings_obj, given_key, given);
+    }
+    return add_text(given, value);
 }
 
 /** @brief The provider settled by set_missing_aip(), or NULL before it runs. */
@@ -672,12 +684,10 @@ static int option_embeddings_validate(copt_t *option, void *ctx) {
     debug_return(0);
 }
 
-static int option_functions_validate(copt_t *option, void *ctx) {
+static int option_function_validate(copt_t *option, void *ctx) {
     option_ctx_t *c = ctx;
     debug_enter();
-    /* The context isn't loaded yet; set_missing_fun() saves this to the context and schedules the load. */
-    json_object_object_add(c->settings_obj, SETTING_KEY_FUNCTION_FILE, json_object_new_string(option->value));
-    debug_return(0);
+    debug_return(take_named(c->settings_obj, option->value, SETTING_KEY_FUNCTIONS_GIVEN, SETTING_KEY_FUNCTIONS_NONE, function_add_text));
 }
 
 static int option_help_validate(copt_t *option, void *ctx) {
@@ -738,22 +748,7 @@ static int option_list_tools_validate(copt_t *option, void *ctx) {
 static int option_mcp_validate(copt_t *option, void *ctx) {
     option_ctx_t *c = ctx;
     debug_enter();
-    json_object *given = NULL;
-    if (option->value[0] == '\0') {
-        /* --mcp="" drops the config file's servers and any given before it. */
-        json_object_object_add(c->settings_obj, SETTING_KEY_MCP_NONE, json_object_new_boolean(true));
-        json_object_object_del(c->settings_obj, SETTING_KEY_MCP_GIVEN);
-        debug_return(0);
-    }
-    if (!json_object_object_get_ex(c->settings_obj, SETTING_KEY_MCP_GIVEN, &given)) {
-        given = json_object_new_object();
-        if (given == NULL) {
-            log_error(&logger, "Error creating new JSON object");
-            debug_return(1);
-        }
-        json_object_object_add(c->settings_obj, SETTING_KEY_MCP_GIVEN, given);
-    }
-    debug_return(mcp_servers_add_text(given, option->value));
+    debug_return(take_named(c->settings_obj, option->value, SETTING_KEY_MCP_GIVEN, SETTING_KEY_MCP_NONE, mcp_servers_add_text));
 }
 
 static int option_model_validate(copt_t *option, void *ctx) {

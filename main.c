@@ -27,7 +27,6 @@
 #include "configure.h"
 #include "context.h"
 #include "file.h"
-#include "function.h"
 #include "input.h"
 #include "setting.h"
 #include "ollama.h"
@@ -50,9 +49,6 @@ int main(int ac, char **av) {
     int result = 1;
     if (actions_obj == NULL || settings_obj == NULL) {
         log_error(&logger, "Error initializing JSON object");
-        goto term;
-    }
-    if (function_init()) {
         goto term;
     }
     if (configure(actions_obj, settings_obj, ac, av)) {

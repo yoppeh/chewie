@@ -80,18 +80,18 @@ clean:
 action.o : chewie.h debug.h log.h action.h api.h configure.h context.h file.h function.h input.h mcp.h setting.h
 anthropic.o : chewie.h debug.h log.h action.h anthropic.h api.h context.h file.h function.h output.h setting.h sse.h
 api.o : chewie.h debug.h log.h anthropic.h api.h google.h ollama.h openai.h setting.h
-config.o : chewie.h debug.h log.h api.h config.h file.h mcp.h
-configure.o : chewie.h debug.h log.h action.h api.h config.h configure.h context.h copt.h file.h mcp.h setting.h
+config.o : chewie.h debug.h log.h api.h config.h file.h function.h mcp.h
+configure.o : chewie.h debug.h log.h action.h api.h config.h configure.h context.h copt.h file.h function.h mcp.h setting.h
 context.o : chewie.h debug.h log.h context.h file.h
 copt.o : copt.h
 debug.o : debug.h
 file.o : chewie.h debug.h log.h file.h
-function.o : chewie.h debug.h log.h function.h mcp.h setting.h
+function.o : chewie.h debug.h log.h file.h function.h mcp.h setting.h
 google.o : chewie.h debug.h log.h action.h api.h config.h context.h file.h function.h google.h output.h setting.h sse.h
 input.o : chewie.h debug.h log.h file.h input.h
 log.o : log.h
 mcp.o : chewie.h debug.h log.h file.h mcp.h setting.h
-main.o : chewie.h debug.h log.h action.h configure.h context.h file.h input.h ollama.h openai.h
+main.o : chewie.h debug.h log.h action.h api.h configure.h context.h file.h input.h ollama.h openai.h setting.h
 ollama.o : chewie.h debug.h log.h api.h context.h file.h ollama.h setting.h
 openai.o : chewie.h debug.h log.h api.h config.h context.h file.h openai.h output.h setting.h sse.h
 output.o : chewie.h debug.h log.h file.h output.h setting.h
