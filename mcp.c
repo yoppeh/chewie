@@ -1,10 +1,8 @@
 /**
  * @file mcp.c
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief Model Context Protocol client, which gives the model the tools of MCP servers.
- * @version 0.1.0
- * @date 2026-12-08
- * @copyright Copyright (c) 2026
  * @details
  * See mcp.h. Messages are JSON-RPC 2.0. A stdio server is a child process
  * that reads one message per line on its stdin and writes one per line on its

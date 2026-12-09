@@ -1,10 +1,8 @@
 /**
  * @file file.h
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief File I/O operations.
- * @version 0.1.0
- * @date 2024-04-27
- * @copyright Copyright (c) 2024
  */
 
 #ifndef _FILE_H

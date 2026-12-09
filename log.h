@@ -1,6 +1,7 @@
 /**
  * @file log.h
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief Leveled logging to a stream in c.
  * @details A log_t writes messages at or below its level to a FILE *, one
  * line each, starting with the time (UTC), the application's name, the
@@ -17,9 +18,6 @@
  * writes the lines, so log_write() only formats the line and queues it;
  * this needs POSIX threads, which on Windows MinGW-w64 provides. Code that uses the log is the same either way,
  * and log_t has the same layout, so only log.c needs LOG_THREADED.
- * @version 0.0.1
- * @date 2026-11-03
- * @copyright Copyright (c) 2026
  */
 
 #ifndef LOG_H

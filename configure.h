@@ -1,10 +1,8 @@
 /**
  * @file configure.h
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief Configure environment and setup actions.
- * @version 0.1.0
- * @date 2024-04-27
- * @copyright Copyright (c) 2024
  * @details
  * Configure according to command line arguments and environment. Uses 
  * copt to parse command line arguments and json-c to store the results in

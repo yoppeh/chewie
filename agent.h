@@ -1,10 +1,8 @@
 /**
  * @file agent.h
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief Agents: named sets of settings that chewie can run as, and that a model can call as tools.
- * @version 0.1.0
- * @date 2026-12-08
- * @copyright Copyright (c) 2026
  * @details
  * An agent file holds one or more agents by name. Each agent takes the
  * settings of the config file that make sense for one model, such as

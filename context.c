@@ -1,10 +1,8 @@
 /**
  * @file context.c
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief Manage context file.
- * @version 0.1.0
- * @date 2024-04-27
- * @copyright Copyright (c) 2024
  */
  
 #include <ctype.h>

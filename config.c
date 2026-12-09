@@ -1,10 +1,8 @@
 /**
  * @file config.c
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief User configuration file.
- * @version 0.1.0
- * @date 2026-12-08
- * @copyright Copyright (c) 2026
  * @details
  * Reads the user's defaults from the config file and checks every key, so a
  * misspelled key or a value of the wrong type is reported instead of being

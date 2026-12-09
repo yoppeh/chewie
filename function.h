@@ -1,10 +1,8 @@
 /**
  * @file function.h
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief Functions: commands the model can run as tools.
- * @version 0.1.0
- * @date 2024-05-25
- * @copyright Copyright (c) 2024
  * @details
  * A function is a command, described in JSON, that the model can call as a
  * tool without an MCP server around it:

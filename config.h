@@ -1,10 +1,8 @@
 /**
  * @file config.h
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief User configuration file.
- * @version 0.1.0
- * @date 2026-12-08
- * @copyright Copyright (c) 2026
  * @details
  * Reads the user's defaults from ~/.config/chewie/chewie.json (or
  * $XDG_CONFIG_HOME/chewie/chewie.json, or the file named by CHEWIE_CONFIG).

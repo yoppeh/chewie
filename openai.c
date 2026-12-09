@@ -1,10 +1,8 @@
 /**
  * @file openai.c
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief Interface to OpenAI API and the providers that use the same API: x.ai, DeepSeek, OpenRouter and GitHub Copilot.
- * @version 0.1.0
- * @date 2024-04-27
- * @copyright Copyright (c) 2024
  */
 
 #include <stdbool.h>

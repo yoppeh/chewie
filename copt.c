@@ -1,6 +1,7 @@
 /**
  * @file copt.c
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief Command line options defined in any module, merged at link time.
  * @details Every COPT_OPTIONS array is placed in a section named
  * copt, and the linker puts them one after another. On ELF platforms it
@@ -18,9 +19,6 @@
  * the front of argv: each one found after an operand is moved down past the
  * operands, which keep their order, so when it is done the operands are
  * together at the end.
- * @version 0.0.1
- * @date 2026-11-03
- * @copyright Copyright (c) 2026
  */
 
 #include <string.h>

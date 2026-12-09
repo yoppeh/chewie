@@ -1,6 +1,7 @@
 /**
  * @file copt.h
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief Command line options defined in any module, merged at link time.
  * @details Each source file declares its own options as copt_t
  * structures and lists them in an array marked COPT_OPTIONS. The linker
@@ -35,9 +36,6 @@
  * operands, in their order, to the end of argv. copt_parse_ordered()
  * stops at the first operand, as POSIX getopt does, for programs whose later
  * arguments belong to something else, such as a command to run.
- * @version 0.0.1
- * @date 2026-11-03
- * @copyright Copyright (c) 2026
  */
 
 #ifndef COPT_H

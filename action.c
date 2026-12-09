@@ -1,10 +1,8 @@
 /**
  * @file action.c
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief Actions that are performed in response to certain command line arguments.
- * @version 0.1.0
- * @date 2024-04-27
- * @copyright Copyright (c) 2024
  */
 
 #include <stdio.h>

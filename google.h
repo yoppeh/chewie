@@ -1,10 +1,8 @@
 /**
  * @file google.h
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief Interface to Google Gemini API.
- * @version 0.1.0
- * @date 2026-12-08
- * @copyright Copyright (c) 2026
  */
 
 #ifndef _GOOGLE_H

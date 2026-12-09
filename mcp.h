@@ -1,10 +1,8 @@
 /**
  * @file mcp.h
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief Model Context Protocol client, which gives the model the tools of MCP servers.
- * @version 0.1.0
- * @date 2026-12-08
- * @copyright Copyright (c) 2026
  * @details
  * MCP servers are described the way Claude Code and Claude Desktop describe
  * them: an object that maps each server's name to how it's reached, either

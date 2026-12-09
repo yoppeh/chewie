@@ -1,12 +1,10 @@
 /**
  * @file log.c
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief Leveled logging to a stream in c.
  * @details Compile with LOG_THREADED defined to write lines from a thread
  * of each log's own; see log.h.
- * @version 0.0.1
- * @date 2026-11-03
- * @copyright Copyright (c) 2026
  */
 
 // flockfile(), getpid() and threads are POSIX; ask for them in

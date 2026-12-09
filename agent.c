@@ -1,10 +1,8 @@
 /**
  * @file agent.c
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief Agents: named sets of settings that chewie can run as, and that a model can call as tools.
- * @version 0.1.0
- * @date 2026-12-08
- * @copyright Copyright (c) 2026
  * @details
  * See agent.h. A subagent runs as a separate chewie, found the way the
  * running one was started, so each agent keeps its own provider, model, MCP

@@ -1,10 +1,8 @@
 /**
  * @file sse.h
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief Server-sent events parser for streamed API responses.
- * @version 0.1.0
- * @date 2026-12-08
- * @copyright Copyright (c) 2026
  * @details
  * The OpenAI, Anthropic and Gemini APIs stream responses as server-sent events
  * (text/event-stream). This module runs a curl request, splits the body into

@@ -1,10 +1,8 @@
 /**
  * @file main.c
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief Main program.
- * @version 0.1.0
- * @date 2024-04-27
- * @copyright Copyright (c) 2024
  * @details
  * Main program. Parses command line arguments into a JSON object. The results
  * of that are used first to execute any actions that are specified, such as

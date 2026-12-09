@@ -1,10 +1,8 @@
 /**
  * @file function.c
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief Functions: commands the model can run as tools.
- * @version 0.1.0
- * @date 2024-05-25
- * @copyright Copyright (c) 2024
  * @details
  * See function.h. A command is run directly with execvp(), never through a
  * shell, so a value the model gives can't add arguments or commands of its

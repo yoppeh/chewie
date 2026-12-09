@@ -1,10 +1,8 @@
 /**
  * @file debug.c
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief Debug tracing, indented by call depth, in c.
- * @version 0.0.1
- * @date 2026-11-03
- * @copyright Copyright (c) 2026
  */
 
 // flockfile() is POSIX; ask for it in case the compiler is in strict c mode.

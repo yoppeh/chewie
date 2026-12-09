@@ -1,6 +1,7 @@
 /**
  * @file debug.h
  * @author Warren Mann (warren@nonvol.io)
+ * @copyright Copyright (c) 2026, Warren Mann
  * @brief Debug tracing, indented by call depth, in c.
  * @details The macros debug(), debug_enter(), debug_leave(),
  * debug_return(), debug_indent_inc() and debug_indent_dec()
@@ -19,9 +20,6 @@
  * The functions behind the macros, debug_print(), debug_indent()
  * and debug_depth(), are always compiled, so tracing can be turned on
  * in some source files and not others.
- * @version 0.0.1
- * @date 2026-11-03
- * @copyright Copyright (c) 2026
  */
 
 #ifndef DEBUG_H
