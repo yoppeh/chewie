@@ -9,7 +9,7 @@
 CHEWIE_API="${CHEWIE_API:-${CHEWIE_AI_PROVIDER:-ollama}}"
 case "$CHEWIE_API" in
 openai)
-    QC_MODEL="gpt-3.5-turbo"
+    QC_MODEL="gpt-5-mini"
     CHEWIE_AIP=(--provider=openai)
     ;;
 anthropic)
@@ -25,7 +25,7 @@ xai)
     CHEWIE_AIP=(--provider=xai)
     ;;
 deepseek)
-    QC_MODEL="deepseek-v4-flash"
+    QC_MODEL="deepseek-flash"
     CHEWIE_AIP=(--provider=deepseek)
     ;;
 openrouter)

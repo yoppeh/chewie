@@ -237,7 +237,7 @@ static json_object *get_tools(json_object *options) {
 static int setup_request(json_object *body, const char *endpoint) {
     debug_enter();
     const char *token = getenv("ANTHROPIC_API_KEY");
-    if (token == NULL) {
+    if (token == NULL || token[0] == '\0') {
         log_error(&logger, "ANTHROPIC_API_KEY is not set");
         debug_return(1);
     }

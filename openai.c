@@ -64,7 +64,7 @@ static const openai_provider_t openai_provider = {
     .default_host = "https://api.openai.com",
     .host_env = "OPENAI_HOST",
     .key_env = "OPENAI_API_KEY",
-    .default_model = "gpt-3.5-turbo",
+    .default_model = "gpt-5-mini",
     .default_embedding_model = "text-embedding-ada-002"
 };
 
@@ -84,7 +84,7 @@ static const openai_provider_t deepseek_provider = {
     .default_host = "https://api.deepseek.com",
     .host_env = "DEEPSEEK_HOST",
     .key_env = "DEEPSEEK_API_KEY",
-    .default_model = "deepseek-v4-flash",
+    .default_model = "deepseek-flash",
     .default_embedding_model = NULL
 };
 
@@ -197,7 +197,9 @@ static const char *get_access_token(void) {
     if (provider->get_token != NULL) {
         debug_return(provider->get_token());
     }
-    debug_return(getenv(provider->key_env));
+    /* An empty variable counts as not set. */
+    const char *token = getenv(provider->key_env);
+    debug_return(token != NULL && token[0] != '\0' ? token : NULL);
 }
 
 static action_t **get_actions(void) {

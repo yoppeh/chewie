@@ -48,8 +48,11 @@ extern const char context_dir_default[];
 
 /** @brief Add a query/response/timestamp to the context. */
 extern void context_add_history(const char *prompt, const char *response, const int64_t timestamp);
-/** @brief Load context from file into json object. */
-extern void context_load(const char *fn);
+/**
+ * @brief Load the context from a file. A file that doesn't exist, or is empty, starts a new context.
+ * @return 0 on success, or 1 if the file can't be read or isn't a JSON object, which is reported. The context is then new and empty, and shouldn't be saved over the file.
+ */
+extern int context_load(const char *fn);
 /** @brief Create a new context. */
 extern void context_new(const char *fn);
 /** @brief Delete the system prompt from the context file. */

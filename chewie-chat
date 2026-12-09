@@ -22,7 +22,7 @@ xai)
     CHEWIECHAT_AIP=(--provider=xai)
     ;;
 deepseek)
-    CHEWIECHAT_DEFAULT_MODEL="deepseek-v4-flash"
+    CHEWIECHAT_DEFAULT_MODEL="deepseek-flash"
     CHEWIECHAT_AIP=(--provider=deepseek)
     ;;
 openrouter)

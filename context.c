@@ -8,11 +8,13 @@
  */
  
 #include <ctype.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/stat.h>
 
 #include <json-c/json_tokener.h>
 
@@ -38,7 +40,7 @@ const char context_fn_default[] = "default-context.json";
 static const char *context_fn = NULL;
 static json_object *context_obj = NULL;
 
-static json_object *read_context_file(const char *fn);
+static int read_context_file(const char *fn, json_object **obj);
 static json_object *new_trimmed_string(const char *s);
 
 void context_add_history(const char *prompt, const char *response, const int64_t timestamp) {
@@ -96,8 +98,9 @@ json_object *context_get(const char *field) {
     debug_return(result);
 }
 
-void context_load(const char *fn) {
+int context_load(const char *fn) {
     debug_enter();
+    int result = 0;
     if (context_obj != NULL) {
         json_object_put(context_obj);
         context_obj = NULL;
@@ -105,14 +108,14 @@ void context_load(const char *fn) {
     if (fn != NULL) {
         free((void *)context_fn);
         context_fn = strdup(fn);
-        context_obj = read_context_file(fn);
+        result = read_context_file(fn, &context_obj);
         if (context_obj != NULL) {
-            debug_return();
+            debug_return(result);
         }
     }
     debug("creating new context_obj\n");
     context_obj = json_object_new_object();
-    debug_return();
+    debug_return(result);
 }
 
 void context_new(const char *fn) {
@@ -416,37 +419,82 @@ void context_update(void) {
     debug_return();
 }
 
-json_object *read_context_file(const char *fn) {
+/**
+ * @brief Read and parse the context file.
+ * @param fn The file's name.
+ * @param obj Set to the context, or to NULL if the file doesn't exist or holds nothing but white space, which starts a new context.
+ * @return 0 on success, or 1 if the file can't be read or doesn't hold a JSON object, which is reported; *obj is then NULL.
+ */
+static int read_context_file(const char *fn, json_object **obj) {
     debug_enter();
-    const char *context = NULL;
+    char *context = NULL;
     json_tokener *json = NULL;
-    json_object *obj = NULL;
+    struct stat sb;
+    int result = 1;
+    *obj = NULL;
     if (fn == NULL) {
         log_error(&logger, "No context filename");
-        debug_return(NULL);
+        debug_return(1);
     }
+    if (stat(fn, &sb) != 0) {
+        if (errno == ENOENT) {
+            debug("context file %s doesn't exist yet\n", fn);
+            debug_return(0);
+        }
+        log_error(&logger, "Unable to read context file \"%s\": %s", fn, strerror(errno));
+        debug_return(1);
+    }
+    if (sb.st_size == 0) {
+        debug_return(0);
+    }
+    /* file_read() reports why it failed. */
     context = file_read(fn);
     if (context == NULL) {
-        debug_return(NULL);
+        debug_return(1);
+    }
+    size_t length = strlen(context);
+    size_t start = 0;
+    while (start < length && isspace((unsigned char)context[start])) {
+        start++;
+    }
+    if (start == length) {
+        result = 0;
+        goto term;
     }
     json = json_tokener_new();
     if (json == NULL) {
+        log_error(&logger, "Unable to allocate a JSON parser for context file \"%s\"", fn);
         goto term;
     }
-    obj = json_tokener_parse_ex(json, context, strlen(context));
-    if (obj != NULL && !json_object_is_type(obj, json_type_object)) {
-        log_warn(&logger, "Context file \"%s\" is not a JSON object; starting a new context", fn);
-        json_object_put(obj);
-        obj = NULL;
+    json_object *parsed = json_tokener_parse_ex(json, context, (int)length);
+    enum json_tokener_error err = json_tokener_get_error(json);
+    if (parsed == NULL) {
+        const char *why = err == json_tokener_continue ? "it ends too soon" : json_tokener_error_desc(err);
+        log_error(&logger, "Context file \"%s\" isn't valid JSON (%s); fix it, or use --reset to start a new context", fn, why);
+        goto term;
     }
+    size_t end = json_tokener_get_parse_end(json);
+    while (end < length && isspace((unsigned char)context[end])) {
+        end++;
+    }
+    if (end < length) {
+        log_error(&logger, "Context file \"%s\" has more after its JSON value; fix it, or use --reset to start a new context", fn);
+        json_object_put(parsed);
+        goto term;
+    }
+    if (!json_object_is_type(parsed, json_type_object)) {
+        log_error(&logger, "Context file \"%s\" doesn't hold a JSON object; fix it, or use --reset to start a new context", fn);
+        json_object_put(parsed);
+        goto term;
+    }
+    *obj = parsed;
+    result = 0;
 term:
-    if (context != NULL) {
-        free((void *)context);
-    }
+    free(context);
     if (json != NULL) {
         json_tokener_free(json);
     }
-    debug_return(obj);
+    debug_return(result);
 }
 
 static json_object *new_trimmed_string(const char *s) {

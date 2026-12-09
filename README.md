@@ -86,11 +86,11 @@ Language model to use. Use `--list-models`, or `?` as "model", to list the
 available models for the backend. The default model depends on the API:
 
 For [`Ollama`](https://ollama.ai/): `"codellama:13b-instruct"`
-For [`OpenAI`](https://platform.openai.com/docs/): `"gpt-3.5-turbo"`
+For [`OpenAI`](https://platform.openai.com/docs/): `"gpt-5-mini"`
 For [`Anthropic`](https://docs.anthropic.com/): `"claude-sonnet-5-5"`
 For [`Google`](https://ai.google.dev/gemini-api/docs): `"gemini-3.5-flash"`
 For [`xAI`](https://docs.x.ai/): `"grok-4.6"`
-For [`DeepSeek`](https://api-docs.deepseek.com/): `"deepseek-v4-flash"`
+For [`DeepSeek`](https://api-docs.deepseek.com/): `"deepseek-flash"`
 For [`OpenRouter`](https://openrouter.ai/docs): `"openrouter/auto"`
 For [`Copilot`](https://docs.github.com/en/copilot): `"gpt-5-mini"`
 
@@ -231,11 +231,11 @@ allows you to maintain separate focused threads of conversation with the AI.
 Language model to use. The default model depends on the API:
 
 - [`Ollama`](https://ollama.ai/): `"codellama:7b-instruct"`
-- [`OpenAI`](https://platform.openai.com/docs/): `"gpt-3.5-turbo"`
+- [`OpenAI`](https://platform.openai.com/docs/): `"gpt-5-mini"`
 - [`Anthropic`](https://docs.anthropic.com/): `"claude-sonnet-5-5"`
 - [`Google`](https://ai.google.dev/gemini-api/docs): `"gemini-3.5-flash"`
 - [`xAI`](https://docs.x.ai/): `"grok-4.6"`
-- [`DeepSeek`](https://api-docs.deepseek.com/): `"deepseek-v4-flash"`
+- [`DeepSeek`](https://api-docs.deepseek.com/): `"deepseek-flash"`
 - [`OpenRouter`](https://openrouter.ai/docs): `"openrouter/auto"`
 - [`Copilot`](https://docs.github.com/en/copilot): `"gpt-5-mini"`
 
@@ -331,9 +331,9 @@ These scripts setup contexts for specific tasks. Mostly included for reference.
 These will use whichever API is specified in the `CHEWIE_API` environment
 variable (or `CHEWIE_AI_PROVIDER`, if `CHEWIE_API` isn't set). If neither is
 set, `ollama` will be used. Re-run a script with `-s` after changing the API. The model used by the
-script will depend on the API. For `openai`, generally `gpt-3.5-turbo` will be
+script will depend on the API. For `openai`, generally `gpt-5-mini` will be
 used, for `anthropic`, `claude-haiku-5-5`, for `google`, `gemini-3.5-flash`,
-for `xai`, `grok-4.6`, for `deepseek`, `deepseek-v4-flash`, for
+for `xai`, `grok-4.6`, for `deepseek`, `deepseek-flash`, for
 `openrouter`, `openrouter/auto` and for `copilot`, `gpt-5-mini`. For `ollama`, different models are used which are tuned to the task.
 
 ### chewie-chat

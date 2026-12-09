@@ -124,7 +124,6 @@ COPT_OPTIONS static copt_t *options[] = {
 static int parse_args(json_object *actions_obj, json_object *settings_obj, int ac, char **av);
 
 int configure(json_object *actions_obj, json_object *settings_obj, int ac, char **av) {
-    json_object *context_fn_obj = NULL;
     debug_enter();
     program_name = av[0];
     if (parse_args(actions_obj, settings_obj, ac, av) != 0) {
@@ -134,11 +133,6 @@ int configure(json_object *actions_obj, json_object *settings_obj, int ac, char 
     if (set_missing_ctx(actions_obj, settings_obj)) {
         debug("configure() set_missing_ctx() failed\n");
         debug_return(1);
-    }
-    if (json_object_object_get_ex(actions_obj, ACTION_KEY_RESET_CONTEXT, NULL)) {
-        debug("resetting context\n");
-        context_fn_obj = json_object_object_get(settings_obj, SETTING_KEY_CONTEXT_FILENAME);
-        context_new(json_object_get_string(context_fn_obj));
     }
     /* The provider comes first, since the host and model defaults depend on it. */
     if (set_missing_aip(actions_obj, settings_obj) || set_missing_aih(actions_obj, settings_obj) || set_missing_fun(actions_obj, settings_obj) || set_missing_mdl(actions_obj, settings_obj) || set_missing_qry(actions_obj, settings_obj) || set_missing_sys(actions_obj, settings_obj)) {
@@ -332,7 +326,6 @@ static int set_missing_aip(json_object *actions_obj, json_object *settings_obj) 
 }
 
 static int set_missing_ctx(json_object *actions_obj, json_object *settings_obj) {
-    (void)actions_obj;
     debug_enter();
     char *context_fn = NULL;
     json_object *value;
@@ -383,7 +376,13 @@ static int set_missing_ctx(json_object *actions_obj, json_object *settings_obj) 
     json_object_object_add(settings_obj, SETTING_KEY_CONTEXT_FILENAME, json_object_new_string(context_fn));
     result = 0;
 term:
-    context_load(context_fn);
+    if (json_object_object_get_ex(actions_obj, ACTION_KEY_RESET_CONTEXT, NULL)) {
+        /* Reset without reading the old file, so --reset works even on one that can't be read. */
+        debug("resetting context\n");
+        context_new(context_fn);
+    } else if (context_load(context_fn) != 0) {
+        result = 1;
+    }
     if (context_fn != NULL) {
         free(context_fn);
     }

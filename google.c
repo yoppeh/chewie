@@ -315,12 +315,13 @@ static json_object *new_text_content(const char *role, const char *text) {
  */
 static int setup_request(json_object *body, const char *endpoint) {
     debug_enter();
+    /* An empty variable counts as not set. */
     const char *token = getenv("GEMINI_API_KEY");
-    if (token == NULL) {
+    if (token == NULL || token[0] == '\0') {
         token = getenv("GOOGLE_API_KEY");
     }
-    if (token == NULL) {
-        log_error(&logger, "GEMINI_API_KEY is not set");
+    if (token == NULL || token[0] == '\0') {
+        log_error(&logger, "GEMINI_API_KEY (or GOOGLE_API_KEY) is not set");
         debug_return(1);
     }
     size_t auth_header_size = sizeof(auth_prefix) + strlen(token);
