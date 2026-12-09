@@ -42,6 +42,9 @@ static const char *const copilot_headers[] = {
     "Openai-Intent: conversation-panel",
     NULL
 };
+/* Copilot takes fine-grained personal access tokens (with the Copilot Requests permission) only from the integration GitHub's own Copilot CLI uses. */
+static const char copilot_pat_prefix[] = "github_pat_";
+static const char copilot_pat_integration_header[] = "Copilot-Integration-Id: copilot-developer-cli";
 
 /** @brief What differs between the providers that use OpenAI's API. */
 typedef struct openai_provider_t {
@@ -106,7 +109,7 @@ static const openai_provider_t copilot_provider = {
     .key_env = "COPILOT_GITHUB_TOKEN",
     .get_token = copilot_get_token,
     .headers = copilot_headers,
-    .default_model = "gpt-5-mini",
+    .default_model = "gpt-4.1",
     .default_embedding_model = "text-embedding-3-small"
 };
 
@@ -254,7 +257,14 @@ static int get_embeddings(json_object *settings) {
         log_error(&logger, "Error creating new JSON object");
         goto term;
     }
-    json_object_object_add(query_obj, "input", json_object_get(json_object_object_get(settings, SETTING_KEY_PROMPT)));
+    /* Sent as a list of one string: OpenAI takes a string or a list, and Copilot only a list. */
+    json_object *input_obj = json_object_new_array();
+    if (input_obj == NULL) {
+        log_error(&logger, "Error creating new JSON object");
+        goto term;
+    }
+    json_object_array_add(input_obj, json_object_get(json_object_object_get(settings, SETTING_KEY_PROMPT)));
+    json_object_object_add(query_obj, "input", input_obj);
     json_object_object_add(query_obj, "model", json_object_get(json_object_object_get(settings, SETTING_KEY_EMBEDDING_MODEL)));
     setup_curl(query_obj, endpoint, get_embeddings_callback, NULL);
     debug("%s get_embeddings: %s\n", provider->name, json_object_to_json_string_ext(query_obj, JSON_C_TO_STRING_PLAIN));
@@ -865,8 +875,13 @@ static void setup_curl(json_object *query_obj, const char *endpoint, setup_curl_
     }
     curl_headers = curl_slist_append(NULL, auth_header);
     free(auth_header);
+    const bool pat = provider == &copilot_provider && strncmp(token, copilot_pat_prefix, sizeof(copilot_pat_prefix) - 1) == 0;
     for (int i = 0; provider->headers != NULL && provider->headers[i] != NULL; i++) {
-        curl_headers = curl_slist_append(curl_headers, provider->headers[i]);
+        const char *header = provider->headers[i];
+        if (pat && strncmp(header, "Copilot-Integration-Id:", 23) == 0) {
+            header = copilot_pat_integration_header;
+        }
+        curl_headers = curl_slist_append(curl_headers, header);
     }
     if (query_obj) {
         const char *s = json_object_to_json_string_ext(query_obj, JSON_C_TO_STRING_PLAIN);

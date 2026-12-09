@@ -33,7 +33,7 @@ openrouter)
     CHEWIE_AIP=(--provider=openrouter)
     ;;
 copilot)
-    QC_MODEL="gpt-5-mini"
+    QC_MODEL="gpt-4.1"
     CHEWIE_AIP=(--provider=copilot)
     ;;
 *)

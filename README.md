@@ -92,7 +92,7 @@ For [`Google`](https://ai.google.dev/gemini-api/docs): `"gemini-3.5-flash"`
 For [`xAI`](https://docs.x.ai/): `"grok-4.6"`
 For [`DeepSeek`](https://api-docs.deepseek.com/): `"deepseek-flash"`
 For [`OpenRouter`](https://openrouter.ai/docs): `"openrouter/auto"`
-For [`Copilot`](https://docs.github.com/en/copilot): `"gpt-5-mini"`
+For [`Copilot`](https://docs.github.com/en/copilot): `"gpt-4.1"`
 
 This can also be set with the environment variable `CHEWIE_MODEL`
 
@@ -237,7 +237,7 @@ Language model to use. The default model depends on the API:
 - [`xAI`](https://docs.x.ai/): `"grok-4.6"`
 - [`DeepSeek`](https://api-docs.deepseek.com/): `"deepseek-flash"`
 - [`OpenRouter`](https://openrouter.ai/docs): `"openrouter/auto"`
-- [`Copilot`](https://docs.github.com/en/copilot): `"gpt-5-mini"`
+- [`Copilot`](https://docs.github.com/en/copilot): `"gpt-4.1"`
 
 This can also be set with the command line option `--model`
 
@@ -334,7 +334,7 @@ set, `ollama` will be used. Re-run a script with `-s` after changing the API. Th
 script will depend on the API. For `openai`, generally `gpt-5-mini` will be
 used, for `anthropic`, `claude-haiku-5-5`, for `google`, `gemini-3.5-flash`,
 for `xai`, `grok-4.6`, for `deepseek`, `deepseek-flash`, for
-`openrouter`, `openrouter/auto` and for `copilot`, `gpt-5-mini`. For `ollama`, different models are used which are tuned to the task.
+`openrouter`, `openrouter/auto` and for `copilot`, `gpt-4.1`. For `ollama`, different models are used which are tuned to the task.
 
 ### chewie-chat
 
