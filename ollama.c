@@ -314,11 +314,10 @@ static int query(json_object *options) {
     if ((endpoint = get_endpoint(host, api_query_endpoint)) == NULL) {
         goto term;
     }
-    if (json_object_object_get_ex(options, SETTING_KEY_SYSTEM_PROMPT, &system_prompt_obj)) {
+    /* An empty system prompt is left out, as with the other providers, so the model's built-in one applies. */
+    if (json_object_object_get_ex(options, SETTING_KEY_SYSTEM_PROMPT, &system_prompt_obj) && system_prompt_obj != NULL && json_object_get_string_len(system_prompt_obj) > 0) {
         system_prompt = json_object_get_string(system_prompt_obj);
-        if (system_prompt != NULL) {
-            json_object_object_add(query_obj, "system", json_object_new_string(system_prompt));
-        }
+        json_object_object_add(query_obj, "system", json_object_new_string(system_prompt));
     }
     debug("query() post data: %s\n", json_object_to_json_string_ext(query_obj, JSON_C_TO_STRING_PRETTY));
     setup_curl(query_obj, endpoint, query_callback);

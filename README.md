@@ -139,7 +139,17 @@ be more useful to specify an appropriate context file for each topic, or
 `-s`, `--system=system_prompt`
 
 Set the "system" prompt. This can be used to set the tone for the AI's
-responses.
+responses. It's saved in the context file and sent with every later query that
+uses that file, until it's changed or the context is reset with `-r`.
+`--system=""` removes it.
+
+chewie doesn't send a system prompt of its own. Without `-s`, queries go
+without one, so the model behaves as its provider's default does with no
+instructions at all; for Ollama, that's the system prompt built into the
+model, if it has one. Some models are much touchier that way. For example,
+xAI's Grok often refuses prompts like "Reply with exactly: OK" without a system
+prompt, but rarely does with even a generic one, such as
+`-s "You are a helpful assistant."`.
 
 `-q`, `--query[="prompt"]`
 
