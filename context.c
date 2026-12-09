@@ -33,6 +33,7 @@
 #define CONTEXT_KEY_HISTORY             "history"
 #define CONTEXT_KEY_TIMESTAMP           "timestamp"
 #define CONTEXT_KEY_SYSTEM_PROMPT       "system-prompt"
+#define CONTEXT_KEY_NO_KEY              "no-key"
 
 const char context_dir_default[] = "/.cache/chewie";
 const char context_fn_default[] = "default-context.json";
@@ -137,6 +138,7 @@ void context_clear_provider_settings(void) {
     if (context_obj != NULL) {
         json_object_object_del(context_obj, CONTEXT_KEY_AI_HOST);
         json_object_object_del(context_obj, CONTEXT_KEY_MODEL);
+        json_object_object_del(context_obj, CONTEXT_KEY_NO_KEY);
     }
     debug_return();
 }

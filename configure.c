@@ -49,6 +49,7 @@ static int set_missing_aih(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_aip(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_ctx(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_fun(json_object *actions_obj, json_object *settings_obj);
+static int set_missing_nok(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_mdl(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_qry(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_sys(json_object *actions_obj, json_object *settings_obj);
@@ -63,6 +64,7 @@ static int option_host_validate(copt_t *option, void *ctx);
 static int option_list_models_validate(copt_t *option, void *ctx);
 static int option_list_providers_validate(copt_t *option, void *ctx);
 static int option_model_validate(copt_t *option, void *ctx);
+static int option_no_key_validate(copt_t *option, void *ctx);
 static int option_provider_validate(copt_t *option, void *ctx);
 static int option_query_validate(copt_t *option, void *ctx);
 static int option_reset_validate(copt_t *option, void *ctx);
@@ -80,9 +82,10 @@ static int option_version_validate(copt_t *option, void *ctx);
     static copt_t option_##id##_short = {.option = short_name, .type = arg_type, .validate = option_##id##_validate}; \
     LONG_OPTION(id, long_name, arg_type, desc)
 
-SHORT_LONG_OPTION(provider, "-p", "--provider", COPT_ARG_REQUIRED, "Set the AI provider. Use \"?\" to list the available providers.")
-SHORT_LONG_OPTION(model, "-m", "--model", COPT_ARG_REQUIRED, "Set the language model. Use \"?\" to list the available models.")
+SHORT_LONG_OPTION(provider, "-p", "--provider", COPT_ARG_REQUIRED, "Set the AI provider. Use --list-providers to list them.")
+SHORT_LONG_OPTION(model, "-m", "--model", COPT_ARG_REQUIRED, "Set the language model. Use --list-models to list them.")
 LONG_OPTION(host, "--host", COPT_ARG_REQUIRED, "Set the AI provider's host URL.")
+LONG_OPTION(no_key, "--no-key", COPT_ARG_NONE, "Send requests without a key, for a server that doesn't need one, such as llama.cpp's (openai, xai, deepseek and openrouter). It's kept with the host until --host is given without it.")
 SHORT_LONG_OPTION(context, "-c", "--context", COPT_ARG_REQUIRED, "Set the context file path/name.")
 SHORT_LONG_OPTION(system, "-s", "--system", COPT_ARG_REQUIRED, "Set the system prompt.")
 SHORT_LONG_OPTION(query, "-q", "--query", COPT_ARG_OPTIONAL, "Set the query, given as --query=text; without one, it is read from stdin.")
@@ -104,6 +107,7 @@ COPT_OPTIONS static copt_t *options[] = {
     &option_provider_short, &option_provider,
     &option_model_short, &option_model,
     &option_host,
+    &option_no_key,
     &option_context_short, &option_context,
     &option_system_short, &option_system,
     &option_query_short, &option_query,
@@ -135,13 +139,17 @@ int configure(json_object *actions_obj, json_object *settings_obj, int ac, char 
         debug_return(1);
     }
     /* The provider comes first, since the host and model defaults depend on it. */
-    if (set_missing_aip(actions_obj, settings_obj) || set_missing_aih(actions_obj, settings_obj) || set_missing_fun(actions_obj, settings_obj) || set_missing_mdl(actions_obj, settings_obj) || set_missing_qry(actions_obj, settings_obj) || set_missing_sys(actions_obj, settings_obj)) {
+    if (set_missing_aip(actions_obj, settings_obj) || set_missing_nok(actions_obj, settings_obj) || set_missing_aih(actions_obj, settings_obj) || set_missing_fun(actions_obj, settings_obj) || set_missing_mdl(actions_obj, settings_obj) || set_missing_qry(actions_obj, settings_obj) || set_missing_sys(actions_obj, settings_obj)) {
         debug_return(1);
     }
     const char *provider = json_object_get_string(json_object_object_get(settings_obj, SETTING_KEY_AI_PROVIDER));
     const api_interface_t *provider_interface = api_get_aip_interface(api_name_to_id(provider));
     if (provider_interface == NULL) {
         log_error(&logger, "Invalid AI provider: \"%s\"", provider != NULL ? provider : "");
+        debug_return(1);
+    }
+    if (!provider_interface->no_key && json_object_get_boolean(json_object_object_get(settings_obj, SETTING_KEY_NO_KEY))) {
+        log_error(&logger, "%s doesn't take --no-key", provider);
         debug_return(1);
     }
     if (provider_interface->configure == NULL && json_object_object_get_ex(settings_obj, SETTING_KEY_EMBEDDING_MODEL, NULL)) {
@@ -241,6 +249,25 @@ static int parse_args(json_object *actions_obj, json_object *settings_obj, int a
     if (index < ac) {
         log_error(&logger, "Unexpected argument \"%s\". An optional value must follow an =, as in --query=text.", av[index]);
         debug_return(1);
+    }
+    debug_return(0);
+}
+
+/**
+ * @brief Settle --no-key, which is kept in the context with the host: given, it's saved; a host given without it clears it; otherwise the saved one applies.
+ * Runs before set_missing_aih(), while a host in settings_obj can only have come from --host.
+ */
+static int set_missing_nok(json_object *actions_obj, json_object *settings_obj) {
+    (void)actions_obj;
+    debug_enter();
+    const bool given = json_object_object_get_ex(settings_obj, SETTING_KEY_NO_KEY, NULL);
+    if (given || json_object_object_get_ex(settings_obj, SETTING_KEY_AI_HOST, NULL)) {
+        json_object *value = json_object_new_boolean(given);
+        context_set(SETTING_KEY_NO_KEY, value);
+        json_object_put(value);
+    } else if (json_object_get_boolean(context_get(SETTING_KEY_NO_KEY))) {
+        debug("--no-key from the context\n");
+        json_object_object_add(settings_obj, SETTING_KEY_NO_KEY, json_object_new_boolean(true));
     }
     debug_return(0);
 }
@@ -548,6 +575,14 @@ static int option_host_validate(copt_t *option, void *ctx) {
     option_ctx_t *c = ctx;
     debug_enter();
     json_object_object_add(c->settings_obj, SETTING_KEY_AI_HOST, json_object_new_string(option->value));
+    debug_return(0);
+}
+
+static int option_no_key_validate(copt_t *option, void *ctx) {
+    (void)option;
+    option_ctx_t *c = ctx;
+    debug_enter();
+    json_object_object_add(c->settings_obj, SETTING_KEY_NO_KEY, json_object_new_boolean(true));
     debug_return(0);
 }
 

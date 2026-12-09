@@ -59,7 +59,7 @@ extern void context_new(const char *fn);
 extern int context_delete_system_prompt(void);
 
 /**
- * @brief Remove the provider-specific host and model from the context. Used
+ * @brief Remove the provider-specific host, model and --no-key from the context. Used
  * when the AI provider is changed so the old provider's values aren't reused.
  */
 extern void context_clear_provider_settings(void);

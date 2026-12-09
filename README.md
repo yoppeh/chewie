@@ -77,13 +77,15 @@ without one, the text is read from stdin. Options can come in any order, and
 Specifies the AI provider, this is the backend AI API to use. This can also be
 set with the environment variable `CHEWIE_AI_PROVIDER`. Current valid values
 for "provider" are: `ollama`, `openai`, `anthropic`, `google`, `xai`,
-`deepseek`, `openrouter` and `copilot`. Use `--list-providers`, or `?` as
-"provider", to list the available providers.
+`deepseek`, `openrouter` and `copilot`. Use `--list-providers` to list the
+available providers. A provider of `?` does the same, but the shell treats a
+bare `?` as a file pattern (zsh stops with "no matches found"), so it has to be
+quoted, as in `-p '?'`.
 
 `-m`, `--model=model`
 
-Language model to use. Use `--list-models`, or `?` as "model", to list the
-available models for the backend. The default model depends on the API:
+Language model to use. Use `--list-models` to list the available models for
+the backend; a quoted `'?'` as the model does the same. The default model depends on the API:
 
 For [`Ollama`](https://ollama.ai/): `"codellama:13b-instruct"`
 For [`OpenAI`](https://platform.openai.com/docs/): `"gpt-5-mini"`
@@ -115,6 +117,15 @@ variable will be used, or `https://generativelanguage.googleapis.com`. For
 `https://api.deepseek.com` and `https://openrouter.ai/api`. For `copilot`, the
 `COPILOT_HOST` environment variable will be used, or
 `https://api.githubcopilot.com`.
+
+`--no-key`
+
+Send requests without an API key, for a server that doesn't need one, such as
+llama.cpp's server (see "Local OpenAI-compatible servers" below). It works with
+`openai`, `xai`, `deepseek` and `openrouter`, and is saved in the context file
+with the host, so follow-up queries don't need it again. Giving `--host`
+without `--no-key` clears it. Without `--no-key`, these providers need their
+key variable, such as `OPENAI_API_KEY`, to be set.
 
 `-c`, `--context=context_filename`
 
@@ -209,6 +220,24 @@ Print the help information for these command options, then exit.
 `-v`, `--version`
 
 Display the `chewie` version and exit.
+
+### Local OpenAI-compatible servers
+
+llama.cpp's server (`llama-server`) speaks OpenAI's API, not Ollama's, so use
+the `openai` provider with it, not `ollama`. Give it the server's host, add
+`--no-key` unless the server was started with `--api-key`, and name the model
+with `--model`:
+
+```bash
+echo "Why is the sky blue?" | chewie -p openai --host=http://localhost:8080 --no-key --model="model-name"
+```
+
+`--list-models` with the same `-p`, `--host` and `--no-key` lists the models the
+server offers. A server that loaded a single model answers with it whatever
+name is given, but naming it keeps the context file accurate. Follow-up queries
+need only `-b` or no options at all, since the provider, host, model and
+`--no-key` are saved in the context file. The same works for other servers with
+an OpenAI-compatible API, such as vLLM or LM Studio.
 
 ## Environment Variables
 

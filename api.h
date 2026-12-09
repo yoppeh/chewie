@@ -10,6 +10,8 @@
 #ifndef _API_H
 #define _API_H
 
+#include <stdbool.h>
+
 #include <json-c/json_object.h>
 
 #include "action.h"
@@ -47,6 +49,7 @@ typedef enum api_id_t {
 typedef struct api_interface_t {
     api_get_action_func_t   get_actions;        // Get actions for AI API.
     api_configure_func_t    configure;          // Apply provider-specific settings, or NULL.
+    bool                    no_key;             // Takes --no-key, to send requests without a key.
     api_get_func_t          get_default_host;   // Get default host for AI API.
     api_get_func_t          get_default_model;  // Get default model.
     api_get_func_t          get_api_name;       // Get API name.

@@ -359,7 +359,9 @@ static int handle_query_object(json_object *json_obj) {
         debug_return(0);
     }
     if (json_object_object_get_ex(json_obj, "error", &data)) {
-        log_error(&logger, "\n>> Error: %s", json_object_get_string(data));
+        /* Ollama sends {"error": "..."}; OpenAI-style servers such as llama.cpp's send {"error": {"message": ...}}. */
+        json_object *message = json_object_is_type(data, json_type_object) ? json_object_object_get(data, "message") : data;
+        log_error(&logger, "API error: %s", json_object_get_string(message != NULL ? message : data));
         query_failed = true;
         /* Stop the transfer; query() reports the failure. */
         debug_return(1);

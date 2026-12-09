@@ -115,6 +115,8 @@ static const openai_provider_t copilot_provider = {
 
 /** @brief The provider whose query, model list or embeddings request is running. */
 static const openai_provider_t *provider = &openai_provider;
+/* Set with --no-key: send requests without a key. */
+static bool no_key = false;
 
 static CURL *curl = NULL;
 
@@ -134,6 +136,7 @@ typedef struct query_state_t {
 } query_state_t;
 
 static const char *get_access_token(void);
+static void select_provider(const openai_provider_t *p, json_object *settings);
 static const char *get_default_host(const openai_provider_t *p);
 static action_t **get_actions(void);
 static int get_embeddings(json_object *settings);
@@ -165,17 +168,19 @@ static json_object *use_tool(json_object *tool_calls);
  * @brief Define the API interface for a provider. The interface functions take no provider argument, so each provider gets small wrappers that select it before calling the shared code.
  * @param id The provider's name, which is also the prefix of its id##_provider description.
  * @param configure The provider's configure function, or NULL.
+ * @param takes_no_key Whether the provider takes --no-key.
  */
-#define OPENAI_COMPATIBLE_INTERFACE(id, configure_func) \
+#define OPENAI_COMPATIBLE_INTERFACE(id, configure_func, takes_no_key) \
     static const char *id##_get_api_name(void) { return id##_provider.name; } \
     static const char *id##_get_default_host(void) { return get_default_host(&id##_provider); } \
     static const char *id##_get_default_model(void) { return strdup(id##_provider.default_model); } \
-    static int id##_get_embeddings(json_object *settings) { provider = &id##_provider; return get_embeddings(settings); } \
-    static int id##_print_model_list(json_object *settings) { provider = &id##_provider; return print_model_list(settings); } \
-    static int id##_query(json_object *settings) { provider = &id##_provider; return query(settings); } \
+    static int id##_get_embeddings(json_object *settings) { select_provider(&id##_provider, settings); return get_embeddings(settings); } \
+    static int id##_print_model_list(json_object *settings) { select_provider(&id##_provider, settings); return print_model_list(settings); } \
+    static int id##_query(json_object *settings) { select_provider(&id##_provider, settings); return query(settings); } \
     static api_interface_t id##_api_interface = { \
         .get_actions = get_actions, \
         .configure = configure_func, \
+        .no_key = takes_no_key, \
         .get_default_host = id##_get_default_host, \
         .get_default_model = id##_get_default_model, \
         .get_embeddings = id##_get_embeddings, \
@@ -189,11 +194,18 @@ OPENAI_EMBEDDINGS_CONFIGURE(openai)
 OPENAI_EMBEDDINGS_CONFIGURE(openrouter)
 OPENAI_EMBEDDINGS_CONFIGURE(copilot)
 
-OPENAI_COMPATIBLE_INTERFACE(openai, openai_configure)
-OPENAI_COMPATIBLE_INTERFACE(xai, NULL)
-OPENAI_COMPATIBLE_INTERFACE(deepseek, NULL)
-OPENAI_COMPATIBLE_INTERFACE(openrouter, openrouter_configure)
-OPENAI_COMPATIBLE_INTERFACE(copilot, copilot_configure)
+/* Copilot always needs a GitHub token. */
+OPENAI_COMPATIBLE_INTERFACE(openai, openai_configure, true)
+OPENAI_COMPATIBLE_INTERFACE(xai, NULL, true)
+OPENAI_COMPATIBLE_INTERFACE(deepseek, NULL, true)
+OPENAI_COMPATIBLE_INTERFACE(openrouter, openrouter_configure, true)
+OPENAI_COMPATIBLE_INTERFACE(copilot, copilot_configure, false)
+
+/** @brief Make p the provider for this run, and note whether --no-key was given. */
+static void select_provider(const openai_provider_t *p, json_object *settings) {
+    provider = p;
+    no_key = json_object_get_boolean(json_object_object_get(settings, SETTING_KEY_NO_KEY));
+}
 
 static const char *get_access_token(void) {
     debug_enter();
@@ -865,29 +877,32 @@ static json_object *query_get_history(json_object *options) {
  */
 static void setup_curl(json_object *query_obj, const char *endpoint, setup_curl_callback_t callback, void *user_data) {
     debug_enter();
-    const char *token = get_access_token();
-    if (token == NULL) {
+    /* With --no-key, the request goes without a key, for servers such as llama.cpp's that don't need one. */
+    const char *token = no_key ? NULL : get_access_token();
+    if (token == NULL && !no_key) {
         /* A get_token function prints its own error. */
         if (provider->get_token == NULL) {
             log_error(&logger, "%s is not set", provider->key_env);
         }
         exit(1);
     }
-    size_t auth_header_size = sizeof(auth_prefix) + strlen(token);
-    char *auth_header = malloc(auth_header_size);
-    if (auth_header == NULL) {
-        log_error(&logger, "Error allocating %zu bytes of memory for auth header", auth_header_size);
-        exit(1);
-    }
-    snprintf(auth_header, auth_header_size, "%s%s", auth_prefix, token);
     /* curl keeps using the header list until the next request, so the previous list is freed here (or in openai_exit) rather than right away. */
     if (curl_headers != NULL) {
         curl_slist_free_all(curl_headers);
         curl_headers = NULL;
     }
-    curl_headers = curl_slist_append(NULL, auth_header);
-    free(auth_header);
-    const bool pat = provider == &copilot_provider && strncmp(token, copilot_pat_prefix, sizeof(copilot_pat_prefix) - 1) == 0;
+    if (token != NULL) {
+        size_t auth_header_size = sizeof(auth_prefix) + strlen(token);
+        char *auth_header = malloc(auth_header_size);
+        if (auth_header == NULL) {
+            log_error(&logger, "Error allocating %zu bytes of memory for auth header", auth_header_size);
+            exit(1);
+        }
+        snprintf(auth_header, auth_header_size, "%s%s", auth_prefix, token);
+        curl_headers = curl_slist_append(NULL, auth_header);
+        free(auth_header);
+    }
+    const bool pat = token != NULL && provider == &copilot_provider && strncmp(token, copilot_pat_prefix, sizeof(copilot_pat_prefix) - 1) == 0;
     for (int i = 0; provider->headers != NULL && provider->headers[i] != NULL; i++) {
         const char *header = provider->headers[i];
         if (pat && strncmp(header, "Copilot-Integration-Id:", 23) == 0) {

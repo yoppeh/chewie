@@ -27,6 +27,7 @@
 #define SETTING_KEY_TOOLS                   "tools"
 #define SETTING_KEY_MAX_TOOL_ROUNDS         "max-tool-rounds"
 #define SETTING_KEY_EMBEDDING_MODEL         "embedding_model"
+#define SETTING_KEY_NO_KEY                  "no-key"
 
 /// Rounds of tool calls allowed in one query when --tool-rounds isn't given.
 #define MAX_TOOL_ROUNDS_DEFAULT             20
