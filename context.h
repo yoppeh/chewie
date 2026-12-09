@@ -53,6 +53,11 @@ extern void context_add_history(const char *prompt, const char *response, const 
  * @return 0 on success, or 1 if the file can't be read or isn't a JSON object, which is reported. The context is then new and empty, and shouldn't be saved over the file.
  */
 extern int context_load(const char *fn);
+/**
+ * @brief Keep only the conversation in the context file: its history, and the conversation state ollama keeps under "ollama". Everything else, such as the provider, host, model and system prompt, is dropped when the file is read and left out when it's saved. Used for agents, whose settings come from their agent file.
+ * Call it before context_load() or context_new().
+ */
+extern void context_history_only(void);
 /** @brief Create a new context. */
 extern void context_new(const char *fn);
 /** @brief Delete the system prompt from the context file. */

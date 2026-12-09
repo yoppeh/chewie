@@ -21,6 +21,7 @@
 #define ACTION_KEY_LIST_APIS            "list-apis"
 #define ACTION_KEY_LIST_MODELS          "list-models"
 #define ACTION_KEY_LIST_TOOLS           "list-tools"
+#define ACTION_KEY_LIST_AGENTS          "list-agents"
 #define ACTION_KEY_RESET_CONTEXT        "reset-context"
 #define ACTION_KEY_BUFFERED             "buffered"
 #define ACTION_KEY_DUMP_QUERY_HISTORY   "dump-query-history"

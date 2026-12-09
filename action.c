@@ -15,6 +15,7 @@
 
 #include "chewie.h"
 #include "action.h"
+#include "agent.h"
 #include "api.h"
 #include "configure.h"
 #include "context.h"
@@ -26,6 +27,7 @@
 
 static action_result_t dump_query_history(json_object *settings, json_object *data);
 static action_result_t get_embeddings(json_object *settings, json_object *data);
+static action_result_t list_agents(json_object *settings, json_object *data);
 static action_result_t list_apis(json_object *settings, json_object *data);
 static action_result_t list_models(json_object *settings, json_object *data);
 static action_result_t list_tools(json_object *settings, json_object *data);
@@ -55,6 +57,10 @@ static action_t action_list_tools = {
     .name = ACTION_KEY_LIST_TOOLS,
     .callback = list_tools,
 };
+static action_t action_list_agents = {
+    .name = ACTION_KEY_LIST_AGENTS,
+    .callback = list_agents,
+};
 static action_t action_query = {
     .name = ACTION_KEY_QUERY,
     .callback = query,
@@ -81,6 +87,7 @@ static action_t *action_templates[] = {
     &action_list_apis,
     &action_list_models,
     &action_list_tools,
+    &action_list_agents,
     &action_reset_context,
     &action_dump_query_history,
     &action_update_context,
@@ -157,6 +164,14 @@ static action_result_t get_embeddings(json_object *settings, json_object *data) 
     debug_return(ACTION_END);
 }
 
+static action_result_t list_agents(json_object *settings, json_object *data) {
+    (void)settings;
+    (void)data;
+    debug_enter();
+    agent_print();
+    debug_return(ACTION_END);
+}
+
 static action_result_t list_apis(json_object *settings, json_object *data) {
     (void)settings;
     (void)data;
@@ -183,12 +198,13 @@ static action_result_t list_models(json_object *settings, json_object *data) {
 static action_result_t list_tools(json_object *settings, json_object *data) {
     (void)data;
     debug_enter();
-    if (function_start(settings) || mcp_start(settings)) {
+    if (function_start(settings) || mcp_start(settings) || agent_start(settings)) {
         debug_return(ACTION_ERROR);
     }
-    const size_t n = function_print();
-    if (mcp_print_tools() + n == 0) {
-        printf("No tools. Give them with --function or --mcp, or in the config file.\n");
+    size_t n = function_print();
+    n += mcp_print_tools();
+    if (agent_print_tools() + n == 0) {
+        printf("No tools. Give them with --function, --mcp or --load-agent, or in the config file.\n");
     }
     debug_return(ACTION_END);
 }
@@ -207,10 +223,10 @@ static action_result_t query(json_object *settings, json_object *data) {
             query = NULL;
         }
     }
-    if (json_object_object_length(json_object_object_get(settings, SETTING_KEY_FUNCTIONS)) > 0 || json_object_object_length(json_object_object_get(settings, SETTING_KEY_MCP_SERVERS)) > 0) {
+    if (json_object_object_length(json_object_object_get(settings, SETTING_KEY_FUNCTIONS)) > 0 || json_object_object_length(json_object_object_get(settings, SETTING_KEY_MCP_SERVERS)) > 0 || json_object_array_length(json_object_object_get(settings, SETTING_KEY_AGENTS)) > 0) {
         if (!api_interface->tools) {
-            log_warn(&logger, "%s can't give the model tools, so the functions and MCP servers aren't used", api_interface->get_api_name());
-        } else if (function_start(settings) || mcp_start(settings)) {
+            log_warn(&logger, "%s can't give the model tools, so the functions, MCP servers and agents aren't used", api_interface->get_api_name());
+        } else if (function_start(settings) || mcp_start(settings) || agent_start(settings)) {
             debug_return(ACTION_ERROR);
         }
     }

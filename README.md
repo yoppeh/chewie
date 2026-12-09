@@ -2,6 +2,10 @@
 
 A simple command-line utility for querying an AI API.
 
+"Why C, you psychotic freak," you may ask.
+
+Because it kicks ass.
+
 chewie takes input from stdin and submits it to a backend AI API. The response
 is then printed to stdout. For each query, a context file can be specified.
 The context file tracks the entire conversation since the first creation of the
@@ -62,6 +66,11 @@ model the tools of [MCP](https://modelcontextprotocol.io/) servers, the way
 Claude Code does, with `--mcp`; see "MCP Servers" below. Tools work with every
 provider except `ollama`.
 
+An agent is a named set of settings, such as a provider, model, system prompt
+and tools, kept in a file of your own. chewie can run as an agent with
+`--agent`, and the model can call agents as tools, handing each a task and
+getting its answer back; see "Agents" below.
+
 ## Options
 
 chewie has several options that can be used to tune its behavior. Every option
@@ -79,11 +88,13 @@ Most settings can come from several places. The first one that gives a setting
 wins:
 
 1. The command line.
-2. The context file, which saves the provider, host, model, system prompt,
-   `--no-key` and embedding model from earlier queries.
-3. Environment variables, such as `CHEWIE_MODEL`.
-4. The configuration file, `~/.config/chewie/chewie.json`.
-5. chewie's built-in defaults.
+2. The agent given with `--agent`, if any.
+3. The context file, which saves the provider, host, model, system prompt,
+   `--no-key` and embedding model from earlier queries. An agent's context file
+   doesn't (see "Agents" below), so this step is skipped for an agent.
+4. Environment variables, such as `CHEWIE_MODEL`.
+5. The configuration file, `~/.config/chewie/chewie.json`.
+6. chewie's built-in defaults.
 
 `-p`, `--provider=provider`
 
@@ -148,6 +159,12 @@ to provide context (conversation history). This can also be set with the
 environment variable `CHEWIE_CONTEXT_FILENAME`, though it is generally going to
 be more useful to specify an appropriate context file for each topic, or
 "thread", that you want to discuss with the AI.
+
+`--no-context`
+
+Don't read or save a context file. The query starts a new conversation, and
+nothing about it is saved. It can't be given with `--context`, `--reset`,
+`--update` or `--history`.
 
 `-s`, `--system=system_prompt`
 
@@ -241,9 +258,38 @@ given with it replaces one of the same name in the configuration file.
 `--mcp=""` leaves out the configuration file's servers, and any given before
 it. MCP servers aren't saved in the context file.
 
+`--load-agent=path`
+
+Load agents from a file, or from every file a pattern such as
+`~/agents/*.json` matches (see "Agents" below). chewie expands the `~/` and the
+pattern itself, since the shell doesn't expand them after an `=`. `--load-agent`
+can be given more than once, and an agent loaded later replaces one of the same
+name. `--load-agent=""` leaves out the configuration file's agent files, and any
+given before it.
+
+`-a`, `--agent=name`
+
+Run as one of the loaded agents. Its settings are used in place of the
+environment's and the configuration file's, and the command line still wins
+over them. Its context file keeps only the conversation, not settings (see
+"Agents" below). Use `--list-agents` to list the loaded agents.
+
+`--agent-depth=n`
+
+Set how deeply agents may call agents. The model being run is at depth 0, an
+agent it calls is at depth 1, and so on; an agent at depth `n` isn't given
+agents to call. The default is 4. `--agent-depth=0` gives the model no agents
+to call at all. Each agent called is given the same limit, so it holds for the
+whole chain.
+
+`--list-agents`
+
+List the loaded agents, with their descriptions and files, and exit.
+
 `--list-tools`
 
-List the functions, start the MCP servers, list their tools and exit.
+List the functions, start the MCP servers, list their tools, list the agents
+the model can call and exit.
 
 `--list-providers`
 
@@ -411,6 +457,76 @@ won't start is reported and left out, and the query goes on without it. If a
 tool fails, or its server stops, the model is told and can carry on. Tools work
 with every provider except `ollama`.
 
+### Agents
+
+An agent file holds one or more agents by name, and it can be anywhere, such as
+in a project's directory or in `~/agents`. Load it with `--load-agent`, or with
+`load-agent` in the configuration file to load it on every query:
+
+```json
+{
+    "reviewer": {
+        "description": "Reviews code for bugs. Give it the code, or the names of the files to read.",
+        "provider": "anthropic",
+        "model": "claude-opus-5-5",
+        "system": "./reviewer.md",
+        "functions": {
+            "cat": { "description": "Print a file.", "parameters": { "path": {} }, "command": "cat", "args": ["{path}"] }
+        },
+        "agents": ["summarizer"]
+    },
+    "summarizer": {
+        "description": "Summarizes text in a few sentences.",
+        "provider": "openai",
+        "host": "http://localhost:8080",
+        "no-key": true,
+        "system": "Summarize what you're given in three sentences or fewer.",
+        "inherit": false
+    }
+}
+```
+
+An agent takes these settings of the configuration file: `provider`, `model`,
+`host`, `no-key`, `system`, `context`, `functions`, `mcp` and `tool-rounds`. It
+also takes some of its own:
+
+| Key | Description |
+| --- | --- |
+| `description` | What the agent does, for a model that can call it. A good one matters: it's all the model knows about when to call it. |
+| `agents` | Array of the names of the agents it can call. Without it, it can't call any. |
+| `inherit` | `false` leaves out the configuration file's `functions` and `mcp`, so the agent gets only its own. The default, `true`, adds the agent's to them, with an agent's function or server replacing one of the same name. |
+| `timeout` | Seconds the agent may take to answer when it's called as a tool, before it's stopped. The default is 600. |
+
+`system` is the system prompt itself, or a path to a file holding it. A
+`system` that starts with `~/`, `/`, `./` or `../` and is on one line is a
+path. The same goes for `system` in the configuration file. A relative path in
+an agent file, such as `./reviewer.md`, starts from the file's directory.
+
+`--agent=reviewer` runs chewie as the reviewer. Its conversation is kept in a
+context file of its own, `~/.cache/chewie/agent-reviewer.json`, unless it gives
+a `context` or the command line gives `--context` or `--no-context`, so running
+an agent doesn't change the provider, model or history of your usual context
+file.
+
+An agent's context file keeps only the conversation. Unlike your usual context
+file, it doesn't save the provider, host, model, system prompt, `--no-key` or
+embedding model, and any it holds are ignored. Each run takes them from the
+command line, then the agent, then the environment, then the configuration
+file. So `chewie -a reviewer -m other-model` uses `other-model` for that run
+only, and a change to the agent file or the configuration file applies on the
+next run, without `--reset`.
+
+The model being run is given the agents it can call as tools, named
+`agent__name`, such as `agent__summarizer`. Without `--agent`, that's every
+loaded agent; with `--agent`, it's the agent's `agents`. The model gives the
+agent a task, and chewie runs again as that agent, with `--no-context`, to do
+it. The agent sees only the task, not the conversation, and works with its own
+provider, model and tools; its answer goes back to the model as the tool's
+result. An agent can call agents of its own, up to `--agent-depth` deep (4
+unless it's set). Each call counts
+toward `--tool-rounds`, and if the agent fails or takes longer than its
+`timeout`, the model is told and can carry on.
+
 ## Configuration File
 
 Your own defaults go in `~/.config/chewie/chewie.json` (or
@@ -449,17 +565,25 @@ is optional. It holds a JSON object whose keys are the long option names:
 | `buffer` | `true` or `false` | `--buffer` |
 | `providers` | object | |
 | `mcp` | object | `--mcp` |
+| `load-agent` | path, or array of paths | `--load-agent` |
+| `agent-depth` | whole number from 0 | `--agent-depth` |
 
 `providers` holds settings for each provider by name. A provider's own
 `model`, `host`, `no-key`, `system` or `embedding-model` wins over the same key
 at the top level, which applies to every provider. Since the model and host
 belong to a provider, it's best to set them there, so switching providers with
 `-p` picks up the right ones. A top-level `no-key` applies only to the
-providers that take it. A path that starts with `~/` is in your home directory.
+providers that take it. A path that starts with `~/` is in your home
+directory, and a relative path starts from the configuration file's directory.
+`system` can be a path to a file holding the system prompt (see "Agents"
+above).
 
 `functions` and `mcp` hold functions and MCP servers, in the same form as
 `--function` and `--mcp` (see "Functions" and "MCP Servers" above). They're
-used on every query that doesn't give `--function=""` or `--mcp=""`.
+used on every query that doesn't give `--function=""` or `--mcp=""`, and by
+every agent that doesn't give `"inherit": false`. `load-agent` names agent
+files, or patterns such as `~/agents/*.json`, to load on every query that
+doesn't give `--load-agent=""`.
 
 A setting in the file is used only when the command line, the context file and
 the environment don't give it (see "Options" above). The context file saves the

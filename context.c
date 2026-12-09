@@ -41,7 +41,13 @@ const char context_fn_default[] = "default-context.json";
 
 static const char *context_fn = NULL;
 static json_object *context_obj = NULL;
+/** @brief Set by context_history_only(). */
+static bool history_only = false;
+/** @brief What a history-only context keeps: the history, and the conversation state ollama keeps under its name. */
+static const char *const conversation_keys[] = {CONTEXT_KEY_HISTORY, "ollama"};
 
+static bool is_conversation_key(const char *key);
+static json_object *conversation_only(json_object *obj);
 static int read_context_file(const char *fn, json_object **obj);
 static json_object *new_trimmed_string(const char *s);
 
@@ -113,12 +119,26 @@ int context_load(const char *fn) {
         result = read_context_file(fn, &context_obj);
         if (context_obj != NULL) {
             json_object_object_del(context_obj, CONTEXT_KEY_FUNCTION_FILENAME);
+            if (history_only) {
+                json_object *kept = conversation_only(context_obj);
+                json_object_put(context_obj);
+                context_obj = kept;
+                if (context_obj == NULL) {
+                    context_obj = json_object_new_object();
+                }
+            }
             debug_return(result);
         }
     }
     debug("creating new context_obj\n");
     context_obj = json_object_new_object();
     debug_return(result);
+}
+
+void context_history_only(void) {
+    debug_enter();
+    history_only = true;
+    debug_return();
 }
 
 void context_new(const char *fn) {
@@ -386,9 +406,38 @@ void context_update(void) {
     if (context_fn == NULL || context_obj == NULL) {
         debug_return();
     }
-    const char *s = json_object_to_json_string_ext(context_obj, JSON_C_TO_STRING_PRETTY);
+    json_object *kept = history_only ? conversation_only(context_obj) : json_object_get(context_obj);
+    if (kept == NULL) {
+        log_error(&logger, "Error saving the context file \"%s\"", context_fn);
+        debug_return();
+    }
+    const char *s = json_object_to_json_string_ext(kept, JSON_C_TO_STRING_PRETTY);
     file_write(context_fn, s);
+    json_object_put(kept);
     debug_return();
+}
+
+static bool is_conversation_key(const char *key) {
+    for (size_t i = 0; i < sizeof(conversation_keys) / sizeof(conversation_keys[0]); i++) {
+        if (strcmp(conversation_keys[i], key) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** @brief A new object holding only the conversation keys of obj, sharing their values; NULL if memory runs out. */
+static json_object *conversation_only(json_object *obj) {
+    json_object *kept = json_object_new_object();
+    if (kept == NULL) {
+        return NULL;
+    }
+    json_object_object_foreach(obj, key, value) {
+        if (is_conversation_key(key)) {
+            json_object_object_add(kept, key, json_object_get(value));
+        }
+    }
+    return kept;
 }
 
 /**

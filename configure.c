@@ -18,6 +18,8 @@
  * show them on one line.
  */
 
+#define _GNU_SOURCE
+
 #include <limits.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -29,6 +31,7 @@
 
 #include "chewie.h"
 #include "action.h"
+#include "agent.h"
 #include "api.h"
 #include "config.h"
 #include "configure.h"
@@ -48,6 +51,8 @@ typedef struct option_ctx_t {
     json_object *settings_obj;
 } option_ctx_t;
 
+static int apply_agent(json_object *actions_obj, json_object *settings_obj);
+static int load_agents(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_aih(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_buf(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_aip(json_object *actions_obj, json_object *settings_obj);
@@ -58,7 +63,10 @@ static int set_missing_mdl(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_qry(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_sys(json_object *actions_obj, json_object *settings_obj);
 static int set_missing_tlr(json_object *actions_obj, json_object *settings_obj);
+static int set_missing_adp(json_object *actions_obj, json_object *settings_obj);
 static const char *settings_provider(json_object *settings_obj);
+static int option_agent_validate(copt_t *option, void *ctx);
+static int option_agent_depth_validate(copt_t *option, void *ctx);
 static int option_buffer_validate(copt_t *option, void *ctx);
 static int option_context_validate(copt_t *option, void *ctx);
 static int option_embedding_model_validate(copt_t *option, void *ctx);
@@ -67,11 +75,14 @@ static int option_function_validate(copt_t *option, void *ctx);
 static int option_help_validate(copt_t *option, void *ctx);
 static int option_history_validate(copt_t *option, void *ctx);
 static int option_host_validate(copt_t *option, void *ctx);
+static int option_list_agents_validate(copt_t *option, void *ctx);
 static int option_list_models_validate(copt_t *option, void *ctx);
+static int option_load_agent_validate(copt_t *option, void *ctx);
 static int option_list_providers_validate(copt_t *option, void *ctx);
 static int option_list_tools_validate(copt_t *option, void *ctx);
 static int option_mcp_validate(copt_t *option, void *ctx);
 static int option_model_validate(copt_t *option, void *ctx);
+static int option_no_context_validate(copt_t *option, void *ctx);
 static int option_no_key_validate(copt_t *option, void *ctx);
 static int option_provider_validate(copt_t *option, void *ctx);
 static int option_query_validate(copt_t *option, void *ctx);
@@ -95,6 +106,7 @@ SHORT_LONG_OPTION(model, "-m", "--model", COPT_ARG_REQUIRED, "Set the language m
 LONG_OPTION(host, "--host", COPT_ARG_REQUIRED, "Set the AI provider's host URL.")
 LONG_OPTION(no_key, "--no-key", COPT_ARG_NONE, "Send requests without a key, for a server that doesn't need one, such as llama.cpp's (openai, xai, deepseek and openrouter). It's kept with the host until --host is given without it.")
 SHORT_LONG_OPTION(context, "-c", "--context", COPT_ARG_REQUIRED, "Set the context file path/name.")
+LONG_OPTION(no_context, "--no-context", COPT_ARG_NONE, "Don't read or save a context file: the query starts a new conversation, and nothing is saved.")
 SHORT_LONG_OPTION(system, "-s", "--system", COPT_ARG_REQUIRED, "Set the system prompt.")
 SHORT_LONG_OPTION(query, "-q", "--query", COPT_ARG_OPTIONAL, "Set the query, given as --query=text; without one, it is read from stdin.")
 SHORT_LONG_OPTION(reset, "-r", "--reset", COPT_ARG_NONE, "Reset the context file.")
@@ -106,7 +118,11 @@ SHORT_LONG_OPTION(tool_rounds, "-t", "--tool-rounds", COPT_ARG_REQUIRED, "Set th
 SHORT_LONG_OPTION(embeddings, "-e", "--embeddings", COPT_ARG_OPTIONAL, "Generate embeddings for the input text, given as --embeddings=text or read from stdin.")
 LONG_OPTION(embedding_model, "--embedding-model", COPT_ARG_REQUIRED, "Set the language model for embeddings (openai, openrouter, copilot and google).")
 LONG_OPTION(mcp, "--mcp", COPT_ARG_REQUIRED, "Give the model the tools of MCP servers, described in JSON or in a file such as .mcp.json. Can be given more than once; --mcp=\"\" leaves out the config file's servers.")
-LONG_OPTION(list_tools, "--list-tools", COPT_ARG_NONE, "List the MCP servers' tools.")
+LONG_OPTION(load_agent, "--load-agent", COPT_ARG_REQUIRED, "Load agents from a file, or from the files a pattern such as ~/agents/*.json matches. Can be given more than once; --load-agent=\"\" leaves out the config file's.")
+SHORT_LONG_OPTION(agent, "-a", "--agent", COPT_ARG_REQUIRED, "Run as one of the loaded agents, with its settings in place of the config file's, the context's and the environment's. Use --list-agents to list them.")
+LONG_OPTION(agent_depth, "--agent-depth", COPT_ARG_REQUIRED, "Set how deeply agents may call agents (default 4). 0 gives the model no agents to call.")
+LONG_OPTION(list_agents, "--list-agents", COPT_ARG_NONE, "List the loaded agents.")
+LONG_OPTION(list_tools, "--list-tools", COPT_ARG_NONE, "List the tools given to the model: functions, MCP servers' tools and agents.")
 LONG_OPTION(list_providers, "--list-providers", COPT_ARG_NONE, "List the available AI providers.")
 LONG_OPTION(list_models, "--list-models", COPT_ARG_NONE, "List the available language models.")
 SHORT_LONG_OPTION(help, "-h", "--help", COPT_ARG_NONE, "Print this help message.")
@@ -119,6 +135,7 @@ COPT_OPTIONS static copt_t *options[] = {
     &option_host,
     &option_no_key,
     &option_context_short, &option_context,
+    &option_no_context,
     &option_system_short, &option_system,
     &option_query_short, &option_query,
     &option_reset_short, &option_reset,
@@ -130,9 +147,13 @@ COPT_OPTIONS static copt_t *options[] = {
     &option_embeddings_short, &option_embeddings,
     &option_embedding_model,
     &option_mcp,
+    &option_load_agent,
+    &option_agent_short, &option_agent,
+    &option_agent_depth,
     &option_list_providers,
     &option_list_models,
     &option_list_tools,
+    &option_list_agents,
     &option_help_short, &option_help,
     &option_version_short, &option_version,
 };
@@ -149,12 +170,16 @@ int configure(json_object *actions_obj, json_object *settings_obj, int ac, char 
     if (config_load()) {
         debug_return(1);
     }
+    /* The agent's settings go in before the others are settled, so they win over the context's, the environment's and the config file's. */
+    if (load_agents(actions_obj, settings_obj) || apply_agent(actions_obj, settings_obj)) {
+        debug_return(1);
+    }
     if (set_missing_ctx(actions_obj, settings_obj)) {
         debug("configure() set_missing_ctx() failed\n");
         debug_return(1);
     }
     /* The provider comes first, since the host and model defaults depend on it. */
-    if (set_missing_aip(actions_obj, settings_obj) || set_missing_nok(actions_obj, settings_obj) || set_missing_aih(actions_obj, settings_obj) || set_missing_mdl(actions_obj, settings_obj) || set_missing_qry(actions_obj, settings_obj) || set_missing_sys(actions_obj, settings_obj) || set_missing_buf(actions_obj, settings_obj) || set_missing_tlr(actions_obj, settings_obj) || set_missing_tools(actions_obj, settings_obj)) {
+    if (set_missing_aip(actions_obj, settings_obj) || set_missing_nok(actions_obj, settings_obj) || set_missing_aih(actions_obj, settings_obj) || set_missing_mdl(actions_obj, settings_obj) || set_missing_qry(actions_obj, settings_obj) || set_missing_sys(actions_obj, settings_obj) || set_missing_buf(actions_obj, settings_obj) || set_missing_tlr(actions_obj, settings_obj) || set_missing_adp(actions_obj, settings_obj) || set_missing_tools(actions_obj, settings_obj)) {
         debug_return(1);
     }
     const char *provider = json_object_get_string(json_object_object_get(settings_obj, SETTING_KEY_AI_PROVIDER));
@@ -391,6 +416,16 @@ static int set_missing_ctx(json_object *actions_obj, json_object *settings_obj) 
     char *context_fn = NULL;
     json_object *value;
     int result = 1;
+    if (json_object_object_get_ex(settings_obj, SETTING_KEY_NO_CONTEXT, NULL)) {
+        if (json_object_object_get_ex(settings_obj, SETTING_KEY_CONTEXT_FILENAME, NULL) || json_object_object_get_ex(actions_obj, ACTION_KEY_RESET_CONTEXT, NULL) || json_object_object_get_ex(actions_obj, ACTION_KEY_UPDATE_CONTEXT, NULL) || json_object_object_get_ex(actions_obj, ACTION_KEY_DUMP_QUERY_HISTORY, NULL)) {
+            log_error(&logger, "--no-context can't be given with --context, --reset, --update or --history");
+            debug_return(1);
+        }
+        /* A context with no file: nothing is read, and context_update() saves nothing. */
+        debug("no context file\n");
+        context_new(NULL);
+        debug_return(0);
+    }
     if (json_object_object_get_ex(settings_obj, SETTING_KEY_CONTEXT_FILENAME, &value)) {
         debug("context filename set on command line to %s\n", json_object_get_string(value));
         context_fn = strdup(json_object_get_string(value));
@@ -445,6 +480,10 @@ static int set_missing_ctx(json_object *actions_obj, json_object *settings_obj) 
     json_object_object_add(settings_obj, SETTING_KEY_CONTEXT_FILENAME, json_object_new_string(context_fn));
     result = 0;
 term:
+    if (json_object_object_get_ex(settings_obj, SETTING_KEY_AGENT, NULL)) {
+        /* An agent's settings come from its agent file, so its context keeps only the conversation. */
+        context_history_only();
+    }
     if (json_object_object_get_ex(actions_obj, ACTION_KEY_RESET_CONTEXT, NULL)) {
         /* Reset without reading the old file, so --reset works even on one that can't be read. */
         debug("resetting context\n");
@@ -518,6 +557,9 @@ static int set_missing_qry(json_object *actions_obj, json_object *settings_obj) 
     if (json_object_object_get_ex(actions_obj, ACTION_KEY_LIST_TOOLS, &value)) {
         debug_return(0);
     }
+    if (json_object_object_get_ex(actions_obj, ACTION_KEY_LIST_AGENTS, &value)) {
+        debug_return(0);
+    }
     json_object_object_add(actions_obj, ACTION_KEY_QUERY, NULL);
     debug_return(0);
 }
@@ -569,6 +611,18 @@ static int set_missing_tlr(json_object *actions_obj, json_object *settings_obj) 
     debug_return(0);
 }
 
+/** @brief Take --agent-depth from the config file when it isn't given. */
+static int set_missing_adp(json_object *actions_obj, json_object *settings_obj) {
+    (void)actions_obj;
+    debug_enter();
+    json_object *value = config_get(CONFIG_KEY_AGENT_DEPTH, NULL);
+    if (!json_object_object_get_ex(settings_obj, SETTING_KEY_AGENT_DEPTH, NULL) && value != NULL) {
+        /* config_load() has checked that it's from 0 to INT_MAX. */
+        json_object_object_add(settings_obj, SETTING_KEY_AGENT_DEPTH, json_object_new_int(json_object_get_int(value)));
+    }
+    debug_return(0);
+}
+
 /** @brief Keys under which --function and --mcp collect what they give while the command line is parsed. */
 #define SETTING_KEY_FUNCTIONS_GIVEN "functions-given"
 #define SETTING_KEY_MCP_GIVEN "mcp-given"
@@ -582,20 +636,31 @@ typedef int (*add_func_t)(json_object *to, json_object *value, const char *sourc
 typedef int (*add_text_func_t)(json_object *to, const char *value);
 
 /**
- * @brief Settle the functions or the MCP servers: the config file's, unless the option was given as "", with those given with the option added, replacing any of the same name.
+ * @brief Settle the functions or the MCP servers: the config file's, unless the option was given as "" or the agent doesn't inherit them, then the agent's, then those given with the option, each replacing any of the same name.
  * They aren't saved in the context, so they apply only to this run.
+ * @param agent The agent being run, or NULL.
  */
-static int settle_named(json_object *settings_obj, const char *setting_key, const char *given_key, const char *none_key, const char *config_key, add_func_t add) {
+static int settle_named(json_object *settings_obj, const char *setting_key, const char *given_key, const char *none_key, const char *config_key, add_func_t add, json_object *agent) {
     json_object *all = json_object_new_object();
     json_object *given = NULL;
     if (all == NULL) {
         log_error(&logger, "Error creating new JSON object");
         return 1;
     }
+    json_object *inherit = NULL;
+    const bool inherits = agent == NULL || !json_object_object_get_ex(agent, CONFIG_KEY_INHERIT, &inherit) || json_object_get_boolean(inherit);
     json_object *from_config = config_get(config_key, NULL);
-    if (from_config != NULL && !json_object_object_get_ex(settings_obj, none_key, NULL)) {
+    if (from_config != NULL && inherits && !json_object_object_get_ex(settings_obj, none_key, NULL)) {
         /* config_load() has checked them. */
         if (add(all, from_config, "the config file")) {
+            json_object_put(all);
+            return 1;
+        }
+    }
+    json_object *from_agent = NULL;
+    if (agent != NULL && json_object_object_get_ex(agent, config_key, &from_agent)) {
+        /* agent_load() has checked them. */
+        if (add(all, from_agent, "the agent")) {
             json_object_put(all);
             return 1;
         }
@@ -612,13 +677,134 @@ static int settle_named(json_object *settings_obj, const char *setting_key, cons
     return 0;
 }
 
-/** @brief Settle the functions and the MCP servers. */
+/** @brief Settle the functions, the MCP servers and the agents the model may call: the running agent's "agents", or else every loaded agent. */
 static int set_missing_tools(json_object *actions_obj, json_object *settings_obj) {
     (void)actions_obj;
     debug_enter();
-    if (settle_named(settings_obj, SETTING_KEY_FUNCTIONS, SETTING_KEY_FUNCTIONS_GIVEN, SETTING_KEY_FUNCTIONS_NONE, CONFIG_KEY_FUNCTIONS, function_add) || settle_named(settings_obj, SETTING_KEY_MCP_SERVERS, SETTING_KEY_MCP_GIVEN, SETTING_KEY_MCP_NONE, CONFIG_KEY_MCP, mcp_servers_add)) {
+    const char *agent_name = json_object_get_string(json_object_object_get(settings_obj, SETTING_KEY_AGENT));
+    json_object *agent = agent_get(agent_name);
+    if (settle_named(settings_obj, SETTING_KEY_FUNCTIONS, SETTING_KEY_FUNCTIONS_GIVEN, SETTING_KEY_FUNCTIONS_NONE, CONFIG_KEY_FUNCTIONS, function_add, agent) || settle_named(settings_obj, SETTING_KEY_MCP_SERVERS, SETTING_KEY_MCP_GIVEN, SETTING_KEY_MCP_NONE, CONFIG_KEY_MCP, mcp_servers_add, agent)) {
         debug_return(1);
     }
+    json_object *names = NULL;
+    if (agent == NULL) {
+        names = agent_names();
+    } else {
+        names = json_object_new_array();
+        json_object *list = NULL;
+        if (names != NULL && json_object_object_get_ex(agent, CONFIG_KEY_AGENTS, &list)) {
+            for (size_t i = 0, n = json_object_array_length(list); i < n; i++) {
+                const char *name = json_object_get_string(json_object_array_get_idx(list, i));
+                if (agent_get(name) == NULL) {
+                    log_error(&logger, "The agent \"%s\" calls the agent \"%s\", which isn't loaded. Load it with --load-agent.", agent_name, name);
+                    json_object_put(names);
+                    debug_return(1);
+                }
+                json_object_array_add(names, json_object_new_string(name));
+            }
+        }
+    }
+    if (names == NULL) {
+        log_error(&logger, "Error creating new JSON object");
+        debug_return(1);
+    }
+    json_object_object_add(settings_obj, SETTING_KEY_AGENTS, names);
+    debug_return(0);
+}
+
+/** @brief Key under which --load-agent collects the paths given while the command line is parsed. */
+#define SETTING_KEY_LOAD_AGENT_GIVEN "load-agent-given"
+/** @brief Set when --load-agent="" leaves out the config file's. */
+#define SETTING_KEY_LOAD_AGENT_NONE "load-agent-none"
+
+/** @brief Load the agents: the config file's "load-agent" files, unless --load-agent="" was given, then those given with --load-agent. */
+static int load_agents(json_object *actions_obj, json_object *settings_obj) {
+    (void)actions_obj;
+    debug_enter();
+    json_object *from_config = config_get(CONFIG_KEY_LOAD_AGENT, NULL);
+    if (from_config != NULL && !json_object_object_get_ex(settings_obj, SETTING_KEY_LOAD_AGENT_NONE, NULL)) {
+        /* config_load() has made it an array of absolute paths. */
+        for (size_t i = 0, n = json_object_array_length(from_config); i < n; i++) {
+            if (agent_load(json_object_get_string(json_object_array_get_idx(from_config, i)), "in the config file")) {
+                debug_return(1);
+            }
+        }
+    }
+    json_object *given = NULL;
+    if (json_object_object_get_ex(settings_obj, SETTING_KEY_LOAD_AGENT_GIVEN, &given)) {
+        for (size_t i = 0, n = json_object_array_length(given); i < n; i++) {
+            if (agent_load(json_object_get_string(json_object_array_get_idx(given, i)), "with --load-agent")) {
+                debug_return(1);
+            }
+        }
+    }
+    json_object_object_del(settings_obj, SETTING_KEY_LOAD_AGENT_GIVEN);
+    json_object_object_del(settings_obj, SETTING_KEY_LOAD_AGENT_NONE);
+    debug_return(0);
+}
+
+/** @brief Copy an agent's setting into the settings, unless the command line gave it. */
+static void take_from_agent(json_object *settings_obj, const char *setting_key, json_object *agent, const char *config_key) {
+    json_object *value = NULL;
+    if (!json_object_object_get_ex(settings_obj, setting_key, NULL) && json_object_object_get_ex(agent, config_key, &value)) {
+        debug("%s from the agent: %s\n", setting_key, json_object_to_json_string(value));
+        json_object_object_add(settings_obj, setting_key, json_object_get(value));
+    }
+}
+
+/**
+ * @brief Put the settings of the agent given with --agent in, as if they were given on the command line, where the command line didn't give them.
+ * Its conversation is kept in a context file of its own, so running it doesn't change the provider, model or history of the usual one.
+ */
+static int apply_agent(json_object *actions_obj, json_object *settings_obj) {
+    (void)actions_obj;
+    debug_enter();
+    json_object *value = NULL;
+    if (!json_object_object_get_ex(settings_obj, SETTING_KEY_AGENT, &value)) {
+        debug_return(0);
+    }
+    const char *name = json_object_get_string(value);
+    json_object *agent = agent_get(name);
+    if (agent == NULL) {
+        log_error(&logger, "No agent named \"%s\" is loaded. Load it with --load-agent; --list-agents lists the loaded ones.", name);
+        debug_return(1);
+    }
+    take_from_agent(settings_obj, SETTING_KEY_AI_PROVIDER, agent, CONFIG_KEY_PROVIDER);
+    take_from_agent(settings_obj, SETTING_KEY_AI_MODEL, agent, CONFIG_KEY_MODEL);
+    take_from_agent(settings_obj, SETTING_KEY_AI_HOST, agent, CONFIG_KEY_HOST);
+    take_from_agent(settings_obj, SETTING_KEY_SYSTEM_PROMPT, agent, CONFIG_KEY_SYSTEM);
+    take_from_agent(settings_obj, SETTING_KEY_MAX_TOOL_ROUNDS, agent, CONFIG_KEY_TOOL_ROUNDS);
+    if (json_object_get_boolean(json_object_object_get(agent, CONFIG_KEY_NO_KEY))) {
+        take_from_agent(settings_obj, SETTING_KEY_NO_KEY, agent, CONFIG_KEY_NO_KEY);
+    }
+    if (json_object_object_get_ex(settings_obj, SETTING_KEY_NO_CONTEXT, NULL) || json_object_object_get_ex(settings_obj, SETTING_KEY_CONTEXT_FILENAME, NULL)) {
+        debug_return(0);
+    }
+    if (json_object_object_get_ex(agent, CONFIG_KEY_CONTEXT, NULL)) {
+        take_from_agent(settings_obj, SETTING_KEY_CONTEXT_FILENAME, agent, CONFIG_KEY_CONTEXT);
+        debug_return(0);
+    }
+    const char *home = getenv("HOME");
+    if (home == NULL) {
+        log_error(&logger, "HOME is not set; give the agent \"%s\" a \"context\", or use --context or --no-context", name);
+        debug_return(1);
+    }
+    char *dir = NULL;
+    char *fn = NULL;
+    if (asprintf(&dir, "%s%s", home, context_dir_default) < 0 || asprintf(&fn, "%s/agent-%s.json", dir, name) < 0) {
+        free(dir);
+        log_error(&logger, "Error setting the agent's context file");
+        debug_return(1);
+    }
+    if (file_create_path(dir) != 0) {
+        log_error(&logger, "Error creating the directory %s for the agent's context file", dir);
+        free(dir);
+        free(fn);
+        debug_return(1);
+    }
+    json_object_object_add(settings_obj, SETTING_KEY_CONTEXT_FILENAME, json_object_new_string(fn));
+    free(dir);
+    free(fn);
     debug_return(0);
 }
 
@@ -647,6 +833,26 @@ static int take_named(json_object *settings_obj, const char *value, const char *
 /** @brief The provider settled by set_missing_aip(), or NULL before it runs. */
 static const char *settings_provider(json_object *settings_obj) {
     return json_object_get_string(json_object_object_get(settings_obj, SETTING_KEY_AI_PROVIDER));
+}
+
+static int option_agent_validate(copt_t *option, void *ctx) {
+    option_ctx_t *c = ctx;
+    debug_enter();
+    json_object_object_add(c->settings_obj, SETTING_KEY_AGENT, json_object_new_string(option->value));
+    debug_return(0);
+}
+
+static int option_agent_depth_validate(copt_t *option, void *ctx) {
+    option_ctx_t *c = ctx;
+    debug_enter();
+    char *end = NULL;
+    long n = option->value != NULL ? strtol(option->value, &end, 10) : 0;
+    if (option->value == NULL || option->value[0] == '\0' || *end != '\0' || n < 0 || n > INT_MAX) {
+        log_error(&logger, "Invalid agent depth: \"%s\" (it must be a whole number from 0 to %d)", option->value != NULL ? option->value : "", INT_MAX);
+        debug_return(1);
+    }
+    json_object_object_add(c->settings_obj, SETTING_KEY_AGENT_DEPTH, json_object_new_int((int)n));
+    debug_return(0);
 }
 
 static int option_buffer_validate(copt_t *option, void *ctx) {
@@ -713,11 +919,48 @@ static int option_host_validate(copt_t *option, void *ctx) {
     debug_return(0);
 }
 
+static int option_no_context_validate(copt_t *option, void *ctx) {
+    (void)option;
+    option_ctx_t *c = ctx;
+    debug_enter();
+    json_object_object_add(c->settings_obj, SETTING_KEY_NO_CONTEXT, json_object_new_boolean(true));
+    debug_return(0);
+}
+
 static int option_no_key_validate(copt_t *option, void *ctx) {
     (void)option;
     option_ctx_t *c = ctx;
     debug_enter();
     json_object_object_add(c->settings_obj, SETTING_KEY_NO_KEY, json_object_new_boolean(true));
+    debug_return(0);
+}
+
+static int option_list_agents_validate(copt_t *option, void *ctx) {
+    (void)option;
+    option_ctx_t *c = ctx;
+    debug_enter();
+    json_object_object_add(c->actions_obj, ACTION_KEY_LIST_AGENTS, json_object_new_boolean(true));
+    debug_return(0);
+}
+
+static int option_load_agent_validate(copt_t *option, void *ctx) {
+    option_ctx_t *c = ctx;
+    debug_enter();
+    json_object *given = NULL;
+    if (option->value[0] == '\0') {
+        json_object_object_add(c->settings_obj, SETTING_KEY_LOAD_AGENT_NONE, json_object_new_boolean(true));
+        json_object_object_del(c->settings_obj, SETTING_KEY_LOAD_AGENT_GIVEN);
+        debug_return(0);
+    }
+    if (!json_object_object_get_ex(c->settings_obj, SETTING_KEY_LOAD_AGENT_GIVEN, &given)) {
+        given = json_object_new_array();
+        if (given == NULL) {
+            log_error(&logger, "Error creating new JSON object");
+            debug_return(1);
+        }
+        json_object_object_add(c->settings_obj, SETTING_KEY_LOAD_AGENT_GIVEN, given);
+    }
+    json_object_array_add(given, json_object_new_string(option->value));
     debug_return(0);
 }
 

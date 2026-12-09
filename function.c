@@ -31,6 +31,7 @@
 #include <json-c/json.h>
 
 #include "chewie.h"
+#include "agent.h"
 #include "file.h"
 #include "function.h"
 #include "mcp.h"
@@ -63,7 +64,7 @@ static char *expand_home(const char *s);
 static char *fill_placeholders(const char *arg, json_object *params, json_object *args, bool *omit, char **missing);
 static void free_functions(void);
 static long long now_ms(void);
-static char *run(const char *name, json_object *entry, json_object *args);
+static char *run(const char *kind, const char *name, json_object *entry, json_object *args);
 static char *string_printf(const char *format, ...) __attribute__((format(printf, 1, 2)));
 static char *value_text(json_object *value);
 
@@ -202,13 +203,21 @@ char *function_invoke(const char *name, json_object *args) {
     debug_enter();
     json_object *entry = NULL;
     if (name != NULL && functions != NULL && json_object_object_get_ex(functions, name, &entry)) {
-        debug_return(run(name, entry, args));
+        debug_return(run("function", name, entry, args));
     }
     if (mcp_has_tool(name)) {
         debug_return(mcp_call_tool(name, args));
     }
+    if (agent_has_tool(name)) {
+        debug_return(agent_call(name, args));
+    }
     /* The model asked for a tool it wasn't given. Say so, rather than ending the query. */
     debug_return(string_printf("Error: there is no tool named %s", name != NULL ? name : "(none)"));
+}
+
+char *function_run(const char *kind, const char *name, json_object *entry, json_object *args) {
+    debug_enter();
+    debug_return(run(kind, name, entry, args));
 }
 
 size_t function_print(void) {
@@ -236,8 +245,8 @@ static int check_function(const char *name, json_object *entry, const char *sour
         log_error(&logger, "The function name \"%s\" in %s must be 1 to %d letters, digits, _ and -", name, source, FUNCTION_NAME_MAX);
         return 1;
     }
-    if (strncmp(name, MCP_TOOL_PREFIX, strlen(MCP_TOOL_PREFIX)) == 0) {
-        log_error(&logger, "The function name \"%s\" in %s can't start with %s, which is kept for MCP tools", name, source, MCP_TOOL_PREFIX);
+    if (strncmp(name, MCP_TOOL_PREFIX, strlen(MCP_TOOL_PREFIX)) == 0 || strncmp(name, AGENT_TOOL_PREFIX, strlen(AGENT_TOOL_PREFIX)) == 0) {
+        log_error(&logger, "The function name \"%s\" in %s can't start with %s or %s, which are kept for MCP tools and agents", name, source, MCP_TOOL_PREFIX, AGENT_TOOL_PREFIX);
         return 1;
     }
     if (!json_object_is_type(entry, json_type_object)) {
@@ -307,9 +316,10 @@ static int check_function(const char *name, json_object *entry, const char *sour
 
 /**
  * @brief Run a function's command for one call.
+ * @param kind What it is, "function" or "agent", for messages.
  * @return Allocated text for the model.
  */
-static char *run(const char *name, json_object *entry, json_object *args) {
+static char *run(const char *kind, const char *name, json_object *entry, json_object *args) {
     json_object *arguments = NULL;
     json_object *params = NULL;
     json_object *value = NULL;
@@ -348,7 +358,7 @@ static char *run(const char *name, json_object *entry, json_object *args) {
         bool omit = false;
         char *arg = fill_placeholders(json_object_get_string(json_object_array_get_idx(list, i)), params, arguments, &omit, &missing);
         if (missing != NULL) {
-            result = string_printf("Error: the function %s needs the parameter %s", name, missing);
+            result = string_printf("Error: the %s %s needs the parameter %s", kind, name, missing);
             goto term;
         }
         if (arg == NULL) {
@@ -366,9 +376,9 @@ static char *run(const char *name, json_object *entry, json_object *args) {
     }
     const int timeout = json_object_object_get_ex(entry, "timeout", &value) ? json_object_get_int(value) : FUNCTION_TIMEOUT_DEFAULT;
     const char *input = json_object_to_json_string_ext(arguments, JSON_C_TO_STRING_PLAIN | JSON_C_TO_STRING_NOSLASHESCAPE);
-    debug("running function %s: %s, stdin %s\n", name, argv[0], input);
+    debug("running %s %s: %s, stdin %s\n", kind, name, argv[0], input);
     if (pipe(in_pipe) != 0 || pipe(out_pipe) != 0 || pipe(err_pipe) != 0) {
-        result = string_printf("Error: the function %s couldn't be run: %s", name, strerror(errno));
+        result = string_printf("Error: the %s %s couldn't be run: %s", kind, name, strerror(errno));
         goto term;
     }
     const int fds[] = {in_pipe[0], in_pipe[1], out_pipe[0], out_pipe[1], err_pipe[0], err_pipe[1]};
@@ -379,7 +389,7 @@ static char *run(const char *name, json_object *entry, json_object *args) {
     fflush(stderr);
     pid = fork();
     if (pid < 0) {
-        result = string_printf("Error: the function %s couldn't be run: %s", name, strerror(errno));
+        result = string_printf("Error: the %s %s couldn't be run: %s", kind, name, strerror(errno));
         goto term;
     }
     if (pid == 0) {
@@ -486,7 +496,7 @@ static char *run(const char *name, json_object *entry, json_object *args) {
         err.s[--err.len] = '\0';
     }
     if (timed_out) {
-        result = string_printf("Error: the function %s didn't finish within %d seconds, so it was stopped%s%s", name, timeout, err.len > 0 ? ". It said:\n" : "", err.len > 0 ? err.s : "");
+        result = string_printf("Error: the %s %s didn't finish within %d seconds, so it was stopped%s%s", kind, name, timeout, err.len > 0 ? ". It said:\n" : "", err.len > 0 ? err.s : "");
     } else if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
         char how[64];
         if (WIFEXITED(status)) {
@@ -494,9 +504,9 @@ static char *run(const char *name, json_object *entry, json_object *args) {
         } else {
             snprintf(how, sizeof(how), "was stopped by signal %d", WIFSIGNALED(status) ? WTERMSIG(status) : 0);
         }
-        result = string_printf("Error: the function %s %s%s%s%s%s", name, how, err.len > 0 ? ". It said:\n" : "", err.len > 0 ? err.s : "", out.len > 0 ? "\nIts output:\n" : "", out.len > 0 ? out.s : "");
+        result = string_printf("Error: the %s %s %s%s%s%s%s", kind, name, how, err.len > 0 ? ". It said:\n" : "", err.len > 0 ? err.s : "", out.len > 0 ? "\nIts output:\n" : "", out.len > 0 ? out.s : "");
     } else if (out.len == 0) {
-        result = strdup("(the function printed nothing)");
+        result = string_printf("(the %s printed nothing)", kind);
     } else {
         if (cut) {
             static const char note[] = "\n[the rest of the output was left out]";
@@ -505,7 +515,7 @@ static char *run(const char *name, json_object *entry, json_object *args) {
         result = out.s;
         out.s = NULL;
     }
-    debug("function %s returned: %s\n", name, result);
+    debug("%s %s returned: %s\n", kind, name, result);
 term:
     if (pid > 0) {
         kill(pid, SIGKILL);
@@ -528,7 +538,7 @@ term:
     free(err.s);
     json_object_put(arguments);
     if (result == NULL) {
-        result = string_printf("Error: the function %s couldn't be run", name);
+        result = string_printf("Error: the %s %s couldn't be run", kind, name);
     }
     return result;
 }

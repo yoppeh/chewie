@@ -20,8 +20,8 @@
  * the value the model gave for that parameter, as part of that one argument,
  * with no shell in between; the arguments also go to the command's stdin as a
  * JSON object. What the command prints on stdout goes back to the model.
- * function_invoke() runs a tool the model calls, whether a function or a
- * tool of an MCP server.
+ * function_invoke() runs a tool the model calls, whether a function, a tool
+ * of an MCP server or an agent.
  */
 
 #ifndef _FUNCTION_H
@@ -62,6 +62,16 @@ extern int function_start(json_object *settings);
  * @return Newly allocated text for the model, which the caller frees: the tool's output, or a description of what went wrong. NULL only if memory runs out.
  */
 extern char *function_invoke(const char *name, json_object *args);
+
+/**
+ * @brief Run a command for one call, as a function's is run, and give back what it printed.
+ * @param kind What it is, such as "function" or "agent", for messages.
+ * @param name The tool's name, for messages.
+ * @param entry A function description: "command", and optionally "args", "env", "cwd", "timeout" and "parameters".
+ * @param args The arguments the model gave, or NULL.
+ * @return Newly allocated text for the model: the output, or a description of what went wrong.
+ */
+extern char *function_run(const char *kind, const char *name, json_object *entry, json_object *args);
 
 /**
  * @brief Print the functions, one per line with its description, as for --list-tools.

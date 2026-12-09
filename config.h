@@ -36,6 +36,13 @@
 #define CONFIG_KEY_PROVIDERS        "providers"
 #define CONFIG_KEY_SYSTEM           "system"
 #define CONFIG_KEY_TOOL_ROUNDS      "tool-rounds"
+#define CONFIG_KEY_LOAD_AGENT       "load-agent"
+#define CONFIG_KEY_AGENT_DEPTH      "agent-depth"
+/** @brief Keys only an agent may hold. */
+#define CONFIG_KEY_AGENTS           "agents"
+#define CONFIG_KEY_DESCRIPTION      "description"
+#define CONFIG_KEY_INHERIT          "inherit"
+#define CONFIG_KEY_TIMEOUT          "timeout"
 
 /**
  * @brief Read and check the config file. A missing file is not an error.
@@ -50,6 +57,15 @@ extern int config_load(void);
  * @return The value, owned by the config, or NULL if it isn't set.
  */
 extern json_object *config_get(const char *key, const char *provider);
+
+/**
+ * @brief Check an agent's settings, which are those of the config file less a few, plus the agent's own. Paths in it are made absolute, and a system prompt given as a file is read into it.
+ * @param where What the agent is, such as "the agent \"x\" in \"file\"", for error messages.
+ * @param entry The agent's settings, changed in place.
+ * @param base_dir The directory of the agent's file, which relative paths start from.
+ * @return 0 if it's fine, 1 after reporting what isn't.
+ */
+extern int config_check_agent(const char *where, json_object *entry, const char *base_dir);
 
 /** @brief Release the config. */
 extern void config_free(void);

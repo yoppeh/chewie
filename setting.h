@@ -29,6 +29,10 @@
 #define SETTING_KEY_EMBEDDING_MODEL         "embedding_model"
 #define SETTING_KEY_NO_KEY                  "no-key"
 #define SETTING_KEY_MCP_SERVERS             "mcp-servers"
+#define SETTING_KEY_AGENT                   "agent"
+#define SETTING_KEY_AGENTS                  "agents"
+#define SETTING_KEY_NO_CONTEXT              "no-context"
+#define SETTING_KEY_AGENT_DEPTH             "agent-depth"
 
 /// Rounds of tool calls allowed in one query when --tool-rounds isn't given.
 #define MAX_TOOL_ROUNDS_DEFAULT             20
